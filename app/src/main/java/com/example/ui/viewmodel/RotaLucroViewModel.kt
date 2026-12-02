@@ -1,0 +1,399 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.RotaLucroApp
+import com.example.domain.DriverTargets
+import com.example.domain.ExpenseCategory
+import com.example.domain.ExpenseEntry
+import com.example.domain.FinanceCashflowSummary
+import com.example.domain.HourlyEarningsStat
+import com.example.domain.ParsedRide
+import com.example.domain.PlatformComparisonStat
+import com.example.domain.ReadSource
+import com.example.domain.RegionEarningsStat
+import com.example.domain.RideAnalytics
+import com.example.domain.RideDecisionStatus
+import com.example.domain.RideOfferParser
+import com.example.domain.RidePlatform
+import com.example.domain.RideShareFormatter
+import com.example.domain.RideVerdict
+import com.example.service.OcrHelper
+import com.example.service.OverlayHudManager
+import com.example.service.RideNotificationHelper
+import com.example.service.RideReaderAccessibilityService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class HistoryFilter(val label: String) {
+    ALL("Todas"),
+    ACCEPTED("Aceitas"),
+    GOOD("Boas"),
+    REJECT("Ruins")
+}
+
+enum class PlatformFilter(val label: String, val platform: RidePlatform?) {
+    ALL("Todos", null),
+    UBER("Uber", RidePlatform.UBER),
+    NINE_NINE("99", RidePlatform.NINE_NINE),
+    INDRIVE("inDrive", RidePlatform.INDRIVE)
+}
+
+data class ReaderUiState(
+    val targets: DriverTargets = DriverTargets(),
+    val latestRide: ParsedRide? = null,
+    val recentRides: List<ParsedRide> = emptyList(),
+    val isAccessibilityEnabled: Boolean = false,
+    val isAccessibilityConnected: Boolean = false,
+    val isScreenShareRunning: Boolean = false,
+    val isOverlayGranted: Boolean = false,
+    val isNotificationsGranted: Boolean = true,
+    val isScanningImage: Boolean = false,
+    val historyFilter: HistoryFilter = HistoryFilter.ALL,
+    val platformFilter: PlatformFilter = PlatformFilter.ALL,
+    val hourlyStats: List<HourlyEarningsStat> = emptyList(),
+    val bestHours: List<HourlyEarningsStat> = emptyList(),
+    val platformStats: List<PlatformComparisonStat> = emptyList(),
+    val regionStats: List<RegionEarningsStat> = emptyList(),
+    val recentExpenses: List<ExpenseEntry> = emptyList(),
+    val cashflowSummary: FinanceCashflowSummary = FinanceCashflowSummary()
+) {
+    val filteredRides: List<ParsedRide>
+        get() {
+            val byPlatform = if (platformFilter.platform == null) {
+                recentRides
+            } else {
+                recentRides.filter { it.platform == platformFilter.platform }
+            }
+            return when (historyFilter) {
+                HistoryFilter.ALL -> byPlatform
+                HistoryFilter.ACCEPTED -> byPlatform.filter {
+                    it.decisionStatus == RideDecisionStatus.ACCEPTED
+                }
+                HistoryFilter.GOOD -> byPlatform.filter {
+                    it.verdict == RideVerdict.OTIMA || it.verdict == RideVerdict.BOA
+                }
+                HistoryFilter.REJECT -> byPlatform.filter { it.verdict == RideVerdict.RECUSAR }
+            }
+        }
+
+    val acceptedRides: List<ParsedRide>
+        get() = recentRides.filter { it.decisionStatus == RideDecisionStatus.ACCEPTED }
+
+    val rejectedCount: Int
+        get() = recentRides.count { it.decisionStatus == RideDecisionStatus.REJECTED }
+
+    val acceptedTotalFare: Double
+        get() = acceptedRides.sumOf { it.totalFare }
+
+    val acceptedNetProfit: Double
+        get() = acceptedRides.sumOf { it.netProfit }
+
+    val acceptanceRatePercent: Double?
+        get() {
+            val decided = acceptedRides.size + rejectedCount
+            return if (decided == 0) null else (acceptedRides.size * 100.0) / decided
+        }
+
+    val averageRsPerKm: Double
+        get() = if (recentRides.isEmpty()) 0.0 else recentRides.map { it.rsPerKm }.average()
+
+    val averageRsPerHour: Double
+        get() = if (recentRides.isEmpty()) 0.0 else recentRides.map { it.rsPerHour }.average()
+}
+
+class RotaLucroViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = (application as RotaLucroApp).rideRepository
+
+    private val _isAccessibilitySettingsOn = MutableStateFlow(false)
+    private val _isOverlayGranted = MutableStateFlow(false)
+    private val _isNotificationsGranted = MutableStateFlow(true)
+    private val _isScanningImage = MutableStateFlow(false)
+    private val _historyFilter = MutableStateFlow(HistoryFilter.ALL)
+    private val _platformFilter = MutableStateFlow(PlatformFilter.ALL)
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val permissionsTuple = combine(
+        _isAccessibilitySettingsOn,
+        repository.isAccessibilityRunning,
+        repository.isScreenShareRunning,
+        _isOverlayGranted,
+        _isNotificationsGranted
+    ) { a11ySetting, a11yConnected, screenShare, overlay, notifications ->
+        Quintuple(a11ySetting, a11yConnected, screenShare, overlay, notifications)
+    }
+
+    private val filterTuple = combine(
+        _isScanningImage,
+        _historyFilter,
+        _platformFilter
+    ) { scanning, histFilter, platFilter ->
+        Triple(scanning, histFilter, platFilter)
+    }
+
+    private val dataTuple = combine(
+        repository.targetsFlow,
+        repository.latestRide,
+        repository.recentRidesFlow,
+        repository.recentExpensesFlow
+    ) { targets, latest, history, expenses ->
+        Quintuple(targets, latest, history, expenses, Unit)
+    }
+
+    val uiState: StateFlow<ReaderUiState> = combine(
+        dataTuple,
+        permissionsTuple,
+        filterTuple
+    ) { data, perms, uiFlags ->
+        val targets = data.first
+        val latest = data.second
+        val history = data.third
+        val expenses = data.fourth
+        val resolvedLatest = latest ?: history.firstOrNull()
+        val hourly = RideAnalytics.computeHourlyStats(history)
+        val best = RideAnalytics.computeBestHours(hourly)
+        val platforms = RideAnalytics.computePlatformComparison(history)
+        val regions = RideAnalytics.computeRegionStats(history)
+        val cashflow = RideAnalytics.computeCashflowSummary(history, expenses)
+        ReaderUiState(
+            targets = targets,
+            latestRide = resolvedLatest,
+            recentRides = history,
+            isAccessibilityEnabled = perms.first,
+            isAccessibilityConnected = perms.second,
+            isScreenShareRunning = perms.third,
+            isOverlayGranted = perms.fourth,
+            isNotificationsGranted = perms.fifth,
+            isScanningImage = uiFlags.first,
+            historyFilter = uiFlags.second,
+            platformFilter = uiFlags.third,
+            hourlyStats = hourly,
+            bestHours = best,
+            platformStats = platforms,
+            regionStats = regions,
+            recentExpenses = expenses,
+            cashflowSummary = cashflow
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = ReaderUiState()
+    )
+
+    init {
+        refreshPermissions()
+    }
+
+    fun refreshPermissions() {
+        val ctx = getApplication<Application>()
+        _isAccessibilitySettingsOn.value = RideReaderAccessibilityService.isEnabledInSettings(ctx)
+        _isOverlayGranted.value = OverlayHudManager.canDrawOverlays(ctx)
+        _isNotificationsGranted.value = RideNotificationHelper.areNotificationsAllowed(ctx)
+    }
+
+    fun analyzeManualText(rawText: String, showOverlayIfPossible: Boolean = true) {
+        viewModelScope.launch {
+            val targets = repository.getCurrentTargets()
+            val parsed = withContext(Dispatchers.Default) {
+                RideOfferParser.parse(
+                    rawText = rawText,
+                    targets = targets,
+                    source = ReadSource.MANUAL_PASTE
+                )
+            }
+            if (parsed == null) {
+                _messages.emit("Não encontrei valor (R$) e distância (km/m) válidos no texto.")
+                return@launch
+            }
+            val saved = repository.recordRide(parsed)
+            RideNotificationHelper.showRideAlertNotification(getApplication(), saved)
+            if (showOverlayIfPossible && OverlayHudManager.canDrawOverlays(getApplication())) {
+                OverlayHudManager.showRide(
+                    context = getApplication(),
+                    ride = saved,
+                    targets = targets,
+                    forceShow = true
+                )
+            }
+            _messages.emit("${saved.platform.displayName}: ${RideShareFormatter.formatBrl(saved.rsPerKm)}/km • ${RideShareFormatter.formatBrl(saved.rsPerHour)}/h")
+        }
+    }
+
+    fun analyzePhotoUri(uri: Uri) {
+        viewModelScope.launch {
+            _isScanningImage.value = true
+            try {
+                val ocrText = withContext(Dispatchers.IO) {
+                    OcrHelper.recognizeUri(getApplication(), uri)
+                }
+                if (ocrText.isBlank()) {
+                    _messages.emit("Nenhum texto reconhecido na imagem selecionada.")
+                    return@launch
+                }
+                val targets = repository.getCurrentTargets()
+                val parsed = withContext(Dispatchers.Default) {
+                    RideOfferParser.parse(
+                        rawText = ocrText,
+                        targets = targets,
+                        source = ReadSource.PHOTO_OCR
+                    )
+                }
+                if (parsed == null) {
+                    _messages.emit("OCR leu o print, mas faltou R$ ou km/m da oferta.")
+                    return@launch
+                }
+                val saved = repository.recordRide(parsed)
+                RideNotificationHelper.showRideAlertNotification(getApplication(), saved)
+                if (targets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(getApplication())) {
+                    OverlayHudManager.showRide(
+                        context = getApplication(),
+                        ride = saved,
+                        targets = targets,
+                        forceShow = true
+                    )
+                }
+                _messages.emit("Print lido: ${RideShareFormatter.formatBrl(saved.rsPerKm)}/km (${saved.verdict.label})")
+            } finally {
+                _isScanningImage.value = false
+            }
+        }
+    }
+
+    fun testOverlayPreview(customTargets: DriverTargets? = null) {
+        val ctx = getApplication<Application>()
+        if (!Settings.canDrawOverlays(ctx)) {
+            _messages.tryEmit("Ative 'Sobrepor a outros apps' para testar o card flutuante.")
+            return
+        }
+        val activeTargets = customTargets ?: uiState.value.targets
+        val current = uiState.value.latestRide ?: RideOfferParser.parse(
+            rawText = "UberX\nR$ 28,40\n★ 4,89\n1,6 km (4 min) até embarque\n9,4 km (19 min) viagem",
+            targets = activeTargets,
+            source = ReadSource.MANUAL_PASTE
+        )
+        if (current != null) {
+            OverlayHudManager.showRide(
+                context = ctx,
+                ride = current,
+                targets = activeTargets,
+                forceShow = true
+            )
+        }
+    }
+
+    fun saveTargets(newTargets: DriverTargets) {
+        viewModelScope.launch {
+            repository.saveTargets(newTargets)
+            uiState.value.latestRide?.let { current ->
+                repository.setLatestRidePreview(RideOfferParser.recalculate(current, newTargets))
+            }
+            _messages.emit("Metas e card salvos!")
+        }
+    }
+
+    fun updateHtmlAppUrl(urlOrUri: String) {
+        viewModelScope.launch {
+            val current = repository.getCurrentTargets()
+            repository.saveTargets(current.copy(htmlAppUrl = urlOrUri.trim()))
+            _messages.emit("App HTML vinculado com sucesso!")
+        }
+    }
+
+    fun setHistoryFilter(filter: HistoryFilter) {
+        _historyFilter.value = filter
+    }
+
+    fun setPlatformFilter(filter: PlatformFilter) {
+        _platformFilter.value = filter
+    }
+
+    fun setRideDecision(id: Long, status: RideDecisionStatus) {
+        if (id <= 0L) return
+        viewModelScope.launch {
+            repository.updateRideDecision(id, status)
+            val feedback = when (status) {
+                RideDecisionStatus.ACCEPTED -> "Corrida marcada como Aceita!"
+                RideDecisionStatus.REJECTED -> "Corrida marcada como Recusada."
+                RideDecisionStatus.PENDING -> "Status da corrida atualizado."
+            }
+            _messages.emit(feedback)
+        }
+    }
+
+    fun deleteRide(id: Long) {
+        viewModelScope.launch {
+            repository.deleteRide(id)
+        }
+    }
+
+    fun addExpense(category: ExpenseCategory, amountBrl: Double, note: String) {
+        if (amountBrl <= 0.0) return
+        viewModelScope.launch {
+            repository.recordExpense(
+                ExpenseEntry(
+                    category = category,
+                    amountBrl = amountBrl,
+                    note = note.trim()
+                )
+            )
+            _messages.emit("${category.label}: ${RideShareFormatter.formatBrl(amountBrl)} registrado!")
+        }
+    }
+
+    fun deleteExpense(id: Long) {
+        viewModelScope.launch {
+            repository.deleteExpense(id)
+        }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            repository.clearHistory()
+            _messages.emit("Histórico de leituras limpo.")
+        }
+    }
+
+    fun copyToClipboard(label: String, content: String, feedback: String) {
+        val ctx = getApplication<Application>()
+        val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, content))
+        viewModelScope.launch {
+            _messages.emit(feedback)
+        }
+    }
+
+    fun shareText(context: Context, title: String, text: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, title))
+    }
+
+    private data class Quintuple<A, B, C, D, E>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D,
+        val fifth: E
+    )
+}

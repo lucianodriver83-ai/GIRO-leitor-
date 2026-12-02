@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Giro Pró Nexus</string>
+    <string name="accessibility_service_description">Lê automaticamente os valores, distância e tempo das ofertas de corrida exibidas na tela (Uber, 99, inDrive, iFood) para calcular R$/km, R$/hora e lucro líquido em tempo real. Nenhum dado pessoal ou bancário é coletado.</string>
+    <string name="accessibility_service_label">Giro Pró Nexus Leitor de Corridas</string>
+    <string name="notification_channel_capture_name">Captura e Leitura de Tela</string>
+    <string name="notification_channel_capture_desc">Mantém o compartilhamento e leitura de tela ativos durante o turno.</string>
+    <string name="notification_channel_alert_name">Alertas de Corrida</string>
+    <string name="notification_channel_alert_desc">Exibe R$/km, R$/hora e veredito da corrida lida.</string>
+    <string name="hero_banner_desc">Painel de telemetria Giro Pró Nexus</string>
+    <string name="nav_reader">Leitor</string>
+    <string name="nav_history">Histórico</string>
+    <string name="nav_settings">Ajustes &amp; HTML</string>
+</resources>

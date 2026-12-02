@@ -1,0 +1,711 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.R
+import com.example.domain.RideDecisionStatus
+import com.example.domain.RideShareFormatter
+import com.example.service.ScreenCaptureService
+import com.example.ui.components.EngineToggleCard
+import com.example.ui.components.LatestRideTelemetryCard
+import com.example.ui.viewmodel.ReaderUiState
+import com.example.ui.viewmodel.RotaLucroViewModel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReaderScreen(
+    uiState: ReaderUiState,
+    viewModel: RotaLucroViewModel,
+    onOpenHtmlBridge: () -> Unit,
+    onOpenSettingsTab: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshPermissions()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var showPasteSheet by remember { mutableStateOf(false) }
+
+    val screenShareLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val serviceIntent = ScreenCaptureService.createStartIntent(
+                context = context,
+                resultCode = result.resultCode,
+                data = result.data!!
+            )
+            ContextCompat.startForegroundService(context, serviceIntent)
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.refreshPermissions()
+        val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        screenShareLauncher.launch(mgr.createScreenCaptureIntent())
+    }
+
+    val notificationOnlyLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.refreshPermissions()
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.analyzePhotoUri(uri)
+        }
+    }
+
+    fun launchScreenShareFlow() {
+        if (uiState.isScreenShareRunning) {
+            context.startService(ScreenCaptureService.createStopIntent(context))
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            screenShareLauncher.launch(mgr.createScreenCaptureIntent())
+        }
+    }
+
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxSize()
+                .testTag("reader_list"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Hero Cockpit Banner
+            item {
+                HeroCockpitBanner(
+                    isReadingActive = uiState.isAccessibilityConnected || uiState.isScreenShareRunning,
+                    hasHtmlApp = uiState.targets.htmlAppUrl.isNotBlank(),
+                    onOpenHtmlApp = {
+                        if (uiState.targets.htmlAppUrl.isNotBlank()) {
+                            onOpenHtmlBridge()
+                        } else {
+                            onOpenSettingsTab()
+                        }
+                    }
+                )
+            }
+
+            // Prominent Overlay Permission Banner when not granted
+            if (!uiState.isOverlayGranted) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+                        ),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary),
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ative 'Sobrepor a outros apps'",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Obrigatório para mostrar o card por cima da Uber, 99 e inDrive.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Button(
+                                onClick = {
+                                    val intent = Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:${context.packageName}")
+                                    )
+                                    context.startActivity(intent)
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("grant_overlay_button")
+                            ) {
+                                Text("Permitir")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Notification Permission Banner for all-ride alerts (Android 13+)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !uiState.isNotificationsGranted) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
+                        ),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary),
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ative as notificações das corridas",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Mostra alerta de todas as corridas lidas com endereço e botão Ver no Maps.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Button(
+                                onClick = {
+                                    notificationOnlyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("grant_notifications_button")
+                            ) {
+                                Text("Ativar")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Latest Telemetry Card or Empty State
+            item {
+                val latest = uiState.latestRide
+                if (latest != null) {
+                    LatestRideTelemetryCard(
+                        ride = latest,
+                        targets = uiState.targets,
+                        onShareClick = {
+                            viewModel.shareText(
+                                context = context,
+                                title = "Compartilhar leitura",
+                                text = RideShareFormatter.toShareSummary(latest)
+                            )
+                        },
+                        onCopyJsonClick = {
+                            viewModel.copyToClipboard(
+                                label = "Giro Pró Nexus JSON",
+                                content = RideShareFormatter.toJson(latest),
+                                feedback = "JSON copiado para seu app HTML!"
+                            )
+                        },
+                        onAcceptClick = {
+                            viewModel.setRideDecision(latest.id, RideDecisionStatus.ACCEPTED)
+                        },
+                        onRejectClick = {
+                            viewModel.setRideDecision(latest.id, RideDecisionStatus.REJECTED)
+                        }
+                    )
+                } else {
+                    EmptyTelemetryCard(
+                        onTestClick = { showPasteSheet = true }
+                    )
+                }
+            }
+
+            // Quick Actions: Analyze Photo & Paste / Simulate
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !uiState.isScanningImage,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("analyze_photo_button")
+                    ) {
+                        if (uiState.isScanningImage) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.ImageSearch,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Ler Print")
+                    }
+
+                    Button(
+                        onClick = { showPasteSheet = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("paste_offer_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentPaste,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Colar / Testar")
+                    }
+                }
+            }
+
+            // Screen Reading Engines Header
+            item {
+                Text(
+                    text = "MODOS DE LEITURA DE TELA",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            // 1. Accessibility Service
+            item {
+                EngineToggleCard(
+                    title = "Leitor Automático (Acessibilidade)",
+                    subtitle = if (uiState.isAccessibilityEnabled) {
+                        "Ativo — lê ofertas de Uber, 99 e inDrive sem pesar na RAM"
+                    } else {
+                        "Toque para ativar 'Giro Pró Nexus Leitor de Corridas' nas configurações"
+                    },
+                    active = uiState.isAccessibilityEnabled,
+                    icon = Icons.Filled.AccessibilityNew,
+                    testTag = "toggle_accessibility_card",
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                )
+            }
+
+            // 2. Screen Sharing (MediaProjection + OCR)
+            item {
+                EngineToggleCard(
+                    title = "Compartilhar Tela ao Vivo (OCR)",
+                    subtitle = if (uiState.isScreenShareRunning) {
+                        "Compartilhamento ativo — toque aqui para pausar a leitura por vídeo"
+                    } else {
+                        "Compartilhe a tela com o Giro Pró Nexus para leitura visual via OCR"
+                    },
+                    active = uiState.isScreenShareRunning,
+                    icon = Icons.Filled.Cast,
+                    testTag = "toggle_screenshare_card",
+                    onClick = { launchScreenShareFlow() }
+                )
+            }
+
+            // 3. Floating Overlay HUD
+            item {
+                EngineToggleCard(
+                    title = "Card Flutuante por cima dos apps",
+                    subtitle = if (uiState.isOverlayGranted) {
+                        "Ativo — toque no card para fechar; ele volta na próxima corrida"
+                    } else {
+                        "Permita sobrepor a outros apps para ver R$/km sem sair de Uber/99/inDrive"
+                    },
+                    active = uiState.isOverlayGranted,
+                    icon = Icons.Filled.Layers,
+                    testTag = "toggle_overlay_card",
+                    onClick = {
+                        if (uiState.isOverlayGranted) {
+                            viewModel.testOverlayPreview()
+                        } else {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            context.startActivity(intent)
+                        }
+                    }
+                )
+            }
+
+            // Driver active targets footer chip
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Metas: mín ${RideShareFormatter.formatBrl(uiState.targets.minRsPerKm)}/km • ${RideShareFormatter.formatBrl(uiState.targets.minRsPerHour)}/h",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onOpenSettingsTab,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("Ajustar")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPasteSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPasteSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            PasteOrSimulateSheetContent(
+                onAnalyze = { sampleText ->
+                    viewModel.analyzeManualText(sampleText)
+                    showPasteSheet = false
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroCockpitBanner(
+    isReadingActive: Boolean,
+    hasHtmlApp: Boolean,
+    onOpenHtmlApp: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(122.dp)
+            .clip(MaterialTheme.shapes.large)
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.img_cockpit_hero),
+            contentDescription = stringResource(id = R.string.hero_banner_desc),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xE80B0F14),
+                            Color(0xB80B0F14),
+                            Color(0x440B0F14)
+                        )
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = if (isReadingActive) Color(0xFF063822) else Color(0xFF1E293B),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isReadingActive) Color(0xFF00E676) else Color(0xFF475569)
+                    )
+                ) {
+                    Text(
+                        text = if (isReadingActive) "● LEITURA ATIVA" else "● MODO PRONTO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isReadingActive) Color(0xFF00E676) else Color(0xFFCBD5E1),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Giro Pró Nexus",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Ganho real por km e por hora em segundos",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFCBD5E1)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                FilledTonalButton(
+                    onClick = onOpenHtmlApp,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("hero_html_bridge_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Code,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (hasHtmlApp) "App HTML" else "Conectar HTML")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyTelemetryCard(onTestClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Speed,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(40.dp)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Aguardando primeira oferta",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Ative o Leitor Automático ou Compartilhe a Tela. Você também pode colar um texto ou print para testar agora.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            OutlinedButton(
+                onClick = onTestClick,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("empty_simulate_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Simular leitura agora")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PasteOrSimulateSheetContent(
+    onAnalyze: (String) -> Unit
+) {
+    var inputText by remember { mutableStateOf("") }
+
+    val presets = listOf(
+        "UberX Boa" to "UberX\nR$ 26,80\n★ 4,92\n1,4 km (4 min) até embarque\nAv. Paulista, 1000 - Bela Vista\n8,2 km (18 min) viagem\nRua dos Pinheiros, 450 - Pinheiros",
+        "99Pop Ruim" to "99Pop\nR$ 11,20\n★ 4,58\n2,3 km (7 min)\nRua Vergueiro, 2100 - Vila Mariana\n7,9 km (21 min)\nAv. Cupecê, 3800 - Cidade Ademar",
+        "inDrive Longa" to "inDrive\nR$ 54,00\n4,85 (84)\n1,8 km (5 min)\nAv. Brigadeiro Faria Lima, 1800\n19,5 km (34 min)\nAeroporto de Guarulhos - Terminal 2",
+        "Uber Comfort" to "Uber Comfort\nR$ 34,50 + R$ 4,00\n★ 4,96\n1,2 km (4 min)\nRua Augusta, 1500 - Consolação\n10,5 km (21 min)\nAv. Berrini, 900 - Brooklin"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Analisar texto de corrida",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "Toque em um modelo real ou cole o texto copiado da tela da corrida:",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            presets.take(2).forEach { (label, sample) ->
+                AssistChip(
+                    onClick = { inputText = sample },
+                    label = { Text(label) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            presets.drop(2).forEach { (label, sample) ->
+                AssistChip(
+                    onClick = { inputText = sample },
+                    label = { Text(label) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = inputText,
+            onValueChange = { inputText = it },
+            label = { Text("Texto da oferta (ex: R$ 24,50 • 1,5 km • 18 min)") },
+            minLines = 3,
+            maxLines = 5,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("manual_offer_input")
+        )
+
+        AnimatedVisibility(visible = inputText.isNotBlank()) {
+            Button(
+                onClick = { onAnalyze(inputText) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("calculate_manual_offer_button")
+            ) {
+                Text("Calcular R$/km e R$/hora")
+            }
+        }
+    }
+}

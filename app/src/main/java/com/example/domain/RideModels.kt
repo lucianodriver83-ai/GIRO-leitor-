@@ -1,0 +1,223 @@
+package com.example.domain
+
+import kotlinx.serialization.Serializable
+
+enum class RidePlatform(val displayName: String, val packageHints: List<String>) {
+    UBER("Uber", listOf("com.ubercab.driver", "com.ubercab")),
+    NINE_NINE("99", listOf("com.taxis99", "com.driver99", "com.didiglobal.driver")),
+    INDRIVE("inDrive", listOf("sinet.startup.inDriver")),
+    IFOOD("iFood", listOf("br.com.ifood.driver", "br.com.brainweb.ifood")),
+    LALAMOVE("Lalamove", listOf("hk.easyvan.app", "com.lalamove")),
+    GENERIC("Outro App", emptyList());
+
+    companion object {
+        val coreRideSharePlatforms = setOf(UBER, NINE_NINE, INDRIVE)
+
+        fun fromPackageOrText(packageName: String?, text: String): RidePlatform {
+            if (!packageName.isNullOrBlank()) {
+                entries.firstOrNull { platform ->
+                    platform.packageHints.any { hint -> packageName.contains(hint, ignoreCase = true) }
+                }?.let { return it }
+            }
+            val lower = text.lowercase()
+            return when {
+                "uber" in lower || "uberx" in lower || "comfort" in lower || "vip" in lower -> UBER
+                "99pop" in lower || "99moto" in lower || "99plus" in lower || "99 " in lower -> NINE_NINE
+                "indrive" in lower || "ofereça" in lower -> INDRIVE
+                "ifood" in lower || ("entrega" in lower && "coleta" in lower) -> IFOOD
+                "lalamove" in lower -> LALAMOVE
+                else -> GENERIC
+            }
+        }
+    }
+}
+
+enum class RideVerdict(val label: String, val subtitle: String) {
+    OTIMA("ÓTIMA", "Acima da meta ideal"),
+    BOA("BOA", "Dentro dos parâmetros"),
+    ATENCAO("MAIS OU MENOS", "Perto do limite mínimo"),
+    RECUSAR("RUIM", "Abaixo dos parâmetros")
+}
+
+enum class ReadSource(val label: String) {
+    ACCESSIBILITY("Leitor Automático"),
+    SCREEN_SHARE("Compartilhar Tela"),
+    PHOTO_OCR("Print / Foto"),
+    MANUAL_PASTE("Texto Colado")
+}
+
+enum class OverlayPosition(val label: String) {
+    TOP_LEFT("Topo Esq"),
+    TOP_CENTER("Topo Centro"),
+    TOP_RIGHT("Topo Dir"),
+    CENTER("Meio"),
+    BOTTOM_LEFT("Baixo Esq"),
+    BOTTOM_CENTER("Baixo Centro"),
+    BOTTOM_RIGHT("Baixo Dir"),
+    CUSTOM("Arrastado")
+}
+
+enum class RatingStatus {
+    GOOD,
+    MEDIUM,
+    LOW,
+    UNKNOWN
+}
+
+enum class RideDecisionStatus(val label: String) {
+    PENDING("Pendente"),
+    ACCEPTED("Aceita"),
+    REJECTED("Recusada")
+}
+
+enum class ExpenseCategory(val label: String) {
+    FUEL("Combustível"),
+    MAINTENANCE("Manutenção"),
+    FOOD("Alimentação"),
+    OTHER("Outros")
+}
+
+@Serializable
+data class DriverTargets(
+    val minRsPerKm: Double = 1.80,
+    val idealRsPerKm: Double = 2.50,
+    val minRsPerHour: Double = 45.0,
+    val idealRsPerHour: Double = 65.0,
+    val costPerKm: Double = 0.65,
+    // Editable fuel & car fixed expenses (lightweight, calculated in-memory)
+    val useDetailedExpenseCalc: Boolean = true,
+    val fuelPricePerLiter: Double = 5.90,
+    val kmPerLiter: Double = 10.5,
+    val monthlyCarInstallment: Double = 0.0,
+    val monthlyInsurance: Double = 0.0,
+    val monthlyMaintenance: Double = 350.0,
+    val monthlyOtherFixed: Double = 0.0,
+    val workDaysPerMonth: Int = 22,
+    val avgKmPerDay: Double = 180.0,
+    val minPassengerRating: Double = 4.70,
+    val idealPassengerRating: Double = 4.85,
+    val includePickupInCalc: Boolean = true,
+    val autoOverlayEnabled: Boolean = true,
+    val readAllApps: Boolean = false,
+    val htmlAppUrl: String = "",
+    // Editable Floating Card settings
+    val overlayScale: Float = 1.0f,
+    val overlayAlpha: Float = 0.90f,
+    val overlayPosition: OverlayPosition = OverlayPosition.TOP_CENTER,
+    val overlayCustomX: Int = 0,
+    val overlayCustomY: Int = 120,
+    val showOverlayPlatformFare: Boolean = true,
+    val showOverlayPassengerRating: Boolean = true,
+    val showOverlayRsPerKm: Boolean = true,
+    val showOverlayRsPerHour: Boolean = true,
+    val showOverlayNetProfit: Boolean = true,
+    val showOverlayDistanceTime: Boolean = true,
+    val showOverlayActions: Boolean = false
+) {
+    val fuelCostPerKm: Double
+        get() = if (kmPerLiter > 0.0) (fuelPricePerLiter.coerceAtLeast(0.0) / kmPerLiter) else 0.0
+
+    val totalMonthlyFixedExpenses: Double
+        get() = monthlyCarInstallment.coerceAtLeast(0.0) +
+            monthlyInsurance.coerceAtLeast(0.0) +
+            monthlyMaintenance.coerceAtLeast(0.0) +
+            monthlyOtherFixed.coerceAtLeast(0.0)
+
+    val dailyFixedExpense: Double
+        get() = if (workDaysPerMonth > 0) totalMonthlyFixedExpenses / workDaysPerMonth else 0.0
+
+    val fixedCostPerKm: Double
+        get() {
+            val monthlyKm = workDaysPerMonth.coerceAtLeast(1) * avgKmPerDay.coerceAtLeast(1.0)
+            return totalMonthlyFixedExpenses / monthlyKm
+        }
+
+    val effectiveCostPerKm: Double
+        get() = if (useDetailedExpenseCalc) {
+            (fuelCostPerKm + fixedCostPerKm).coerceAtLeast(0.0)
+        } else {
+            costPerKm.coerceAtLeast(0.0)
+        }
+}
+
+data class ParsedRide(
+    val id: Long = 0L,
+    val rawText: String,
+    val platform: RidePlatform,
+    val fareBrl: Double,
+    val bonusBrl: Double = 0.0,
+    val pickupKm: Double = 0.0,
+    val tripKm: Double,
+    val pickupMinutes: Int = 0,
+    val tripMinutes: Int,
+    val totalKm: Double,
+    val totalMinutes: Int,
+    val rsPerKm: Double,
+    val rsPerHour: Double,
+    val rsPerMin: Double,
+    val estimatedCost: Double,
+    val netProfit: Double,
+    val netRsPerKm: Double,
+    val netRsPerHour: Double,
+    val verdict: RideVerdict,
+    val source: ReadSource,
+    val originAddress: String = "",
+    val destinationAddress: String = "",
+    val passengerRating: Double? = null,
+    val decisionStatus: RideDecisionStatus = RideDecisionStatus.PENDING,
+    val timestampMillis: Long = System.currentTimeMillis()
+) {
+    val totalFare: Double get() = fareBrl + bonusBrl
+    val hasRouteAddresses: Boolean get() = originAddress.isNotBlank() || destinationAddress.isNotBlank()
+}
+
+data class HourlyEarningsStat(
+    val hourOfDay: Int,
+    val rideCount: Int,
+    val avgRsPerKm: Double,
+    val avgRsPerHour: Double,
+    val avgNetProfit: Double,
+    val topPlatform: RidePlatform,
+    val topPlatformAvgRsPerHour: Double
+) {
+    val hourWindowLabel: String
+        get() = String.format("%02dh–%02dh", hourOfDay, (hourOfDay + 1) % 24)
+}
+
+data class PlatformComparisonStat(
+    val platform: RidePlatform,
+    val rideCount: Int,
+    val avgRsPerKm: Double,
+    val avgRsPerHour: Double,
+    val avgFare: Double,
+    val bestHourOfDay: Int?
+)
+
+data class RegionEarningsStat(
+    val regionName: String,
+    val rideCount: Int,
+    val avgRsPerKm: Double,
+    val avgRsPerHour: Double,
+    val avgNetProfit: Double,
+    val topPlatform: RidePlatform,
+    val bestHourOfDay: Int?
+)
+
+data class ExpenseEntry(
+    val id: Long = 0L,
+    val category: ExpenseCategory,
+    val amountBrl: Double,
+    val note: String = "",
+    val timestampMillis: Long = System.currentTimeMillis()
+)
+
+data class FinanceCashflowSummary(
+    val todayAcceptedGross: Double = 0.0,
+    val todayEstimatedRideCosts: Double = 0.0,
+    val todayLoggedExpenses: Double = 0.0,
+    val todayNetProfit: Double = 0.0,
+    val monthAcceptedGross: Double = 0.0,
+    val monthEstimatedRideCosts: Double = 0.0,
+    val monthLoggedExpenses: Double = 0.0,
+    val monthNetProfit: Double = 0.0
+)

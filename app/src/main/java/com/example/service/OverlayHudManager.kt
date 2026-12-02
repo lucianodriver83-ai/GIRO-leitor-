@@ -1,0 +1,616 @@
+package com.example.service
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import com.example.RotaLucroApp
+import com.example.domain.DriverTargets
+import com.example.domain.OverlayPosition
+import com.example.domain.ParsedRide
+import com.example.domain.RatingStatus
+import com.example.domain.RideAnalytics
+import com.example.domain.RideOfferParser
+import com.example.domain.RidePlatform
+import com.example.domain.RideShareFormatter
+import com.example.domain.RideVerdict
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+object OverlayHudManager {
+
+    private data class OverlaySlot(
+        val platform: RidePlatform,
+        val ride: ParsedRide,
+        val signature: String,
+        val view: View,
+        val bestOfferBadge: TextView,
+        val params: WindowManager.LayoutParams,
+        val autoDismissRunnable: Runnable,
+        val createdAt: Long
+    )
+
+    private const val MAX_SIMULTANEOUS_CARDS = 2
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private var windowManager: WindowManager? = null
+    private val activeSlots = linkedMapOf<RidePlatform, OverlaySlot>()
+    private val dismissedSignaturesByPlatform = ConcurrentHashMap<RidePlatform, String>()
+
+    fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    fun buildRideSignature(ride: ParsedRide): String {
+        return "${ride.platform.name}|${ride.totalFare}|${ride.totalKm}|${ride.totalMinutes}|${ride.destinationAddress}"
+    }
+
+    fun shouldSkipForDismissedOffer(signature: String): Boolean {
+        if (signature.isEmpty()) return false
+        return dismissedSignaturesByPlatform.values.any { it == signature }
+    }
+
+    fun shouldSkipForDismissedOffer(platform: RidePlatform, signature: String): Boolean {
+        return signature.isNotEmpty() && dismissedSignaturesByPlatform[platform] == signature
+    }
+
+    fun showRide(
+        context: Context,
+        ride: ParsedRide,
+        targets: DriverTargets = DriverTargets(),
+        forceShow: Boolean = false,
+        autoDismissMillis: Long = 25000L
+    ) {
+        if (!canDrawOverlays(context)) return
+        val signature = buildRideSignature(ride)
+        if (!forceShow && shouldSkipForDismissedOffer(ride.platform, signature)) return
+
+        if (forceShow) {
+            dismissedSignaturesByPlatform.remove(ride.platform)
+        }
+
+        val appContext = context.applicationContext
+        mainHandler.post {
+            val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
+            windowManager = wm
+
+            // Replace existing card for the same platform only; keep other platform visible for split-screen!
+            removeSlotImmediate(ride.platform, markDismissed = false)
+
+            // Cap simultaneous cards at 2 so split-screen comparisons stay clean
+            while (activeSlots.size >= MAX_SIMULTANEOUS_CARDS) {
+                val oldestKey = activeSlots.keys.firstOrNull() ?: break
+                removeSlotImmediate(oldestKey, markDismissed = false)
+            }
+
+            val scale = targets.overlayScale.coerceIn(0.75f, 1.35f)
+            val existingOtherSlot = activeSlots.values.firstOrNull()
+            val params = createLayoutParams(appContext, scale, targets, existingOtherSlot)
+
+            val (card, bestOfferBadge) = buildRideOverlayCard(appContext, ride, targets, wm, params)
+            val dismissTask = Runnable { hidePlatform(ride.platform, markDismissed = true) }
+
+            try {
+                wm.addView(card, params)
+                activeSlots[ride.platform] = OverlaySlot(
+                    platform = ride.platform,
+                    ride = ride,
+                    signature = signature,
+                    view = card,
+                    bestOfferBadge = bestOfferBadge,
+                    params = params,
+                    autoDismissRunnable = dismissTask,
+                    createdAt = System.currentTimeMillis()
+                )
+                refreshBestOfferBadges()
+                mainHandler.postDelayed(dismissTask, autoDismissMillis)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun hidePlatform(platform: RidePlatform, markDismissed: Boolean = true) {
+        mainHandler.post {
+            removeSlotImmediate(platform, markDismissed = markDismissed)
+            refreshBestOfferBadges()
+        }
+    }
+
+    fun hide(markDismissed: Boolean = true) {
+        mainHandler.post {
+            val keys = activeSlots.keys.toList()
+            keys.forEach { platform ->
+                removeSlotImmediate(platform, markDismissed = markDismissed)
+            }
+        }
+    }
+
+    private fun refreshBestOfferBadges() {
+        if (activeSlots.size < 2) {
+            activeSlots.values.forEach { it.bestOfferBadge.visibility = View.GONE }
+            return
+        }
+        val winner = RideAnalytics.pickBestOfferPlatform(activeSlots.values.map { it.ride })
+        activeSlots.values.forEach { slot ->
+            slot.bestOfferBadge.visibility = if (slot.platform == winner) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun removeSlotImmediate(platform: RidePlatform, markDismissed: Boolean) {
+        val slot = activeSlots.remove(platform) ?: return
+        if (markDismissed && slot.signature.isNotEmpty()) {
+            dismissedSignaturesByPlatform[platform] = slot.signature
+        }
+        mainHandler.removeCallbacks(slot.autoDismissRunnable)
+        val wm = windowManager
+        if (wm != null) {
+            try {
+                wm.removeViewImmediate(slot.view)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun createLayoutParams(
+        context: Context,
+        scale: Float,
+        targets: DriverTargets,
+        existingOtherSlot: OverlaySlot?
+    ): WindowManager.LayoutParams {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val screenWidth = context.resources.displayMetrics.widthPixels
+        val screenHeight = context.resources.displayMetrics.heightPixels
+        val baseWidth = dp(context, (285 * scale).roundToInt())
+        val widthPx = baseWidth.coerceAtMost((screenWidth * 0.92f).roundToInt())
+        val marginH = dp(context, 12)
+        val marginV = dp(context, 48)
+        val estCardHeight = dp(context, (185 * scale).roundToInt())
+
+        var (startX, startY) = when (targets.overlayPosition) {
+            OverlayPosition.TOP_LEFT -> marginH to marginV
+            OverlayPosition.TOP_CENTER -> ((screenWidth - widthPx) / 2).coerceAtLeast(0) to marginV
+            OverlayPosition.TOP_RIGHT -> (screenWidth - widthPx - marginH).coerceAtLeast(0) to marginV
+            OverlayPosition.CENTER -> ((screenWidth - widthPx) / 2).coerceAtLeast(0) to ((screenHeight - estCardHeight) / 2).coerceAtLeast(marginV)
+            OverlayPosition.BOTTOM_LEFT -> marginH to (screenHeight - estCardHeight - marginV).coerceAtLeast(marginV)
+            OverlayPosition.BOTTOM_CENTER -> ((screenWidth - widthPx) / 2).coerceAtLeast(0) to (screenHeight - estCardHeight - marginV).coerceAtLeast(marginV)
+            OverlayPosition.BOTTOM_RIGHT -> (screenWidth - widthPx - marginH).coerceAtLeast(0) to (screenHeight - estCardHeight - marginV).coerceAtLeast(marginV)
+            OverlayPosition.CUSTOM -> targets.overlayCustomX.coerceIn(0, (screenWidth - widthPx).coerceAtLeast(0)) to
+                targets.overlayCustomY.coerceIn(dp(context, 24), (screenHeight - dp(context, 100)).coerceAtLeast(dp(context, 24)))
+        }
+
+        // If another platform card is already on screen (simultaneous split-screen rides),
+        // place the 2nd card adjacent without overlapping the 1st card!
+        if (existingOtherSlot != null) {
+            val otherY = existingOtherSlot.params.y
+            val otherHeight = existingOtherSlot.view.height.takeIf { it > 0 } ?: estCardHeight
+            val gap = dp(context, 10)
+            val candidateBelow = otherY + otherHeight + gap
+            val candidateAbove = otherY - estCardHeight - gap
+
+            startY = if (candidateBelow + estCardHeight <= screenHeight - dp(context, 24)) {
+                candidateBelow
+            } else if (candidateAbove >= dp(context, 24)) {
+                candidateAbove
+            } else {
+                // Wide tablet fallback: offset horizontally beside the first card if vertical space is tight
+                val altX = if (existingOtherSlot.params.x + widthPx + gap + widthPx <= screenWidth) {
+                    existingOtherSlot.params.x + widthPx + gap
+                } else {
+                    (existingOtherSlot.params.x - widthPx - gap).coerceAtLeast(marginH)
+                }
+                startX = altX
+                otherY
+            }
+        }
+
+        return WindowManager.LayoutParams(
+            widthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = startX
+            y = startY
+        }
+    }
+
+    private fun buildRideOverlayCard(
+        context: Context,
+        ride: ParsedRide,
+        targets: DriverTargets,
+        wm: WindowManager,
+        params: WindowManager.LayoutParams
+    ): Pair<View, TextView> {
+        val scale = targets.overlayScale.coerceIn(0.75f, 1.35f)
+        val clampedAlpha = targets.overlayAlpha.coerceIn(0.20f, 1.0f)
+        val alphaByte = (clampedAlpha * 255).roundToInt()
+
+        val accentHex = when (ride.verdict) {
+            RideVerdict.OTIMA, RideVerdict.BOA -> Color.parseColor("#00E676") // Verde
+            RideVerdict.ATENCAO -> Color.parseColor("#FFD600") // Amarelo
+            RideVerdict.RECUSAR -> Color.parseColor("#FF5252") // Vermelho
+        }
+
+        val (bgR, bgG, bgB) = when (ride.verdict) {
+            RideVerdict.OTIMA, RideVerdict.BOA -> Triple(11, 46, 27)
+            RideVerdict.ATENCAO -> Triple(51, 38, 0)
+            RideVerdict.RECUSAR -> Triple(58, 14, 19)
+        }
+
+        val borderAlpha = ((clampedAlpha.coerceAtLeast(0.50f)) * 255).roundToInt()
+        val borderColor = Color.argb(
+            borderAlpha,
+            Color.red(accentHex),
+            Color.green(accentHex),
+            Color.blue(accentHex)
+        )
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padH = dp(context, (14 * scale).roundToInt())
+            val padV = dp(context, (11 * scale).roundToInt())
+            setPadding(padH, padV, padH, padV)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(alphaByte, bgR, bgG, bgB))
+                cornerRadius = dp(context, (16 * scale).roundToInt()).toFloat()
+                setStroke(dp(context, 2), borderColor)
+            }
+            elevation = if (clampedAlpha >= 0.95f) dp(context, 8).toFloat() else 0f
+        }
+
+        // Tap anywhere on card to dismiss this platform's card; drag to reposition & remember spot
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var moved = false
+
+        root.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - initialTouchX
+                    val dy = event.rawY - initialTouchY
+                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                        moved = true
+                        params.x = initialX + dx.roundToInt()
+                        params.y = initialY + dy.roundToInt()
+                        try {
+                            wm.updateViewLayout(root, params)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        hidePlatform(ride.platform, markDismissed = true)
+                    } else {
+                        val savedX = params.x
+                        val savedY = params.y
+                        ioScope.launch {
+                            (context.applicationContext as? RotaLucroApp)
+                                ?.rideRepository
+                                ?.saveCustomOverlayPosition(savedX, savedY)
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        val bestOfferBadge = TextView(context).apply {
+            text = "★ MELHOR OFERTA NA TELA DIVIDIDA"
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#0B0F14"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f * scale)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(
+                dp(context, (8 * scale).roundToInt()),
+                dp(context, (3 * scale).roundToInt()),
+                dp(context, (8 * scale).roundToInt()),
+                dp(context, (3 * scale).roundToInt())
+            )
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#38BDF8"))
+                cornerRadius = dp(context, 8).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(context, (6 * scale).roundToInt())
+            }
+            visibility = View.GONE
+        }
+        root.addView(bestOfferBadge)
+
+        if (targets.showOverlayPlatformFare) {
+            val topRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val titleView = TextView(context).apply {
+                text = "${ride.platform.displayName} • ${RideShareFormatter.formatBrl(ride.totalFare)}"
+                setTextColor(Color.parseColor("#F1F5F9"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f * scale)
+                setTypeface(typeface, Typeface.BOLD)
+                if (clampedAlpha < 0.75f) setShadowLayer(3f, 0f, 1f, Color.BLACK)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            topRow.addView(titleView)
+
+            val rating = ride.passengerRating
+            if (targets.showOverlayPassengerRating && rating != null) {
+                val ratingStatus = RideOfferParser.evaluateRatingStatus(rating, targets)
+                val ratingHex = when (ratingStatus) {
+                    RatingStatus.GOOD -> Color.parseColor("#00E676")
+                    RatingStatus.MEDIUM -> Color.parseColor("#FFD600")
+                    RatingStatus.LOW -> Color.parseColor("#FF5252")
+                    RatingStatus.UNKNOWN -> Color.parseColor("#CBD5E1")
+                }
+                val ratingBadge = TextView(context).apply {
+                    text = "★ ${RideShareFormatter.formatDecimal(rating, 2)}"
+                    setTextColor(ratingHex)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * scale)
+                    setTypeface(typeface, Typeface.BOLD)
+                    setPadding(
+                        dp(context, (7 * scale).roundToInt()),
+                        dp(context, (3 * scale).roundToInt()),
+                        dp(context, (7 * scale).roundToInt()),
+                        dp(context, (3 * scale).roundToInt())
+                    )
+                    background = GradientDrawable().apply {
+                        setColor(Color.argb(200, 15, 23, 42))
+                        cornerRadius = dp(context, 10).toFloat()
+                        setStroke(dp(context, 1), ratingHex)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        marginEnd = dp(context, 6)
+                    }
+                }
+                topRow.addView(ratingBadge)
+            }
+
+            val badgeView = TextView(context).apply {
+                text = ride.verdict.label
+                setTextColor(Color.parseColor("#0B0F14"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f * scale)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(
+                    dp(context, (8 * scale).roundToInt()),
+                    dp(context, (3 * scale).roundToInt()),
+                    dp(context, (8 * scale).roundToInt()),
+                    dp(context, (3 * scale).roundToInt())
+                )
+                background = GradientDrawable().apply {
+                    setColor(accentHex)
+                    cornerRadius = dp(context, 10).toFloat()
+                }
+            }
+
+            topRow.addView(badgeView)
+            root.addView(topRow)
+        } else if (targets.showOverlayPassengerRating && ride.passengerRating != null) {
+            val rating = ride.passengerRating
+            val ratingStatus = RideOfferParser.evaluateRatingStatus(rating, targets)
+            val ratingHex = when (ratingStatus) {
+                RatingStatus.GOOD -> Color.parseColor("#00E676")
+                RatingStatus.MEDIUM -> Color.parseColor("#FFD600")
+                RatingStatus.LOW -> Color.parseColor("#FF5252")
+                RatingStatus.UNKNOWN -> Color.parseColor("#CBD5E1")
+            }
+            val ratingLine = TextView(context).apply {
+                text = "Passageiro: ★ ${RideShareFormatter.formatDecimal(rating, 2)}"
+                setTextColor(ratingHex)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * scale)
+                setTypeface(typeface, Typeface.BOLD)
+                if (clampedAlpha < 0.75f) setShadowLayer(3f, 0f, 1f, Color.BLACK)
+            }
+            root.addView(ratingLine)
+        }
+
+        if (targets.showOverlayRsPerKm || targets.showOverlayRsPerHour) {
+            val metricsRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(context, (7 * scale).roundToInt()), 0, dp(context, (4 * scale).roundToInt()))
+            }
+
+            if (targets.showOverlayRsPerKm) {
+                metricsRow.addView(
+                    buildMetricColumn(
+                        context = context,
+                        label = "GANHO / KM",
+                        value = "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km",
+                        valueColor = accentHex,
+                        scale = scale
+                    ),
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                )
+            }
+
+            if (targets.showOverlayRsPerHour) {
+                metricsRow.addView(
+                    buildMetricColumn(
+                        context = context,
+                        label = "GANHO / HORA",
+                        value = "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
+                        valueColor = accentHex,
+                        scale = scale
+                    ),
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                )
+            }
+
+            root.addView(metricsRow)
+        }
+
+        val detailsParts = buildList {
+            if (targets.showOverlayDistanceTime) {
+                add("${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min")
+            }
+            if (targets.showOverlayNetProfit) {
+                add("Líq: ${RideShareFormatter.formatBrl(ride.netProfit)} (-${RideShareFormatter.formatBrl(ride.estimatedCost)} desp)")
+            }
+        }
+        if (detailsParts.isNotEmpty()) {
+            val detailsView = TextView(context).apply {
+                text = detailsParts.joinToString(" • ")
+                setTextColor(Color.parseColor("#E2E8F0"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f * scale)
+                if (clampedAlpha < 0.75f) setShadowLayer(3f, 0f, 1f, Color.BLACK)
+            }
+            root.addView(detailsView)
+        }
+
+        if (targets.showOverlayActions) {
+            val actionsRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(context, (8 * scale).roundToInt()), 0, 0)
+            }
+
+            val copyBtn = buildChipButton(context, "JSON", scale, clampedAlpha) {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Giro Pró Nexus JSON", RideShareFormatter.toJson(ride)))
+                Toast.makeText(context, "JSON copiado para seu app HTML!", Toast.LENGTH_SHORT).show()
+                hidePlatform(ride.platform, markDismissed = true)
+            }
+
+            val shareBtn = buildChipButton(context, "Enviar", scale, clampedAlpha) {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, RideShareFormatter.toShareSummary(ride))
+                }
+                val chooser = Intent.createChooser(shareIntent, "Compartilhar leitura").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+                hidePlatform(ride.platform, markDismissed = true)
+            }
+
+            actionsRow.addView(
+                copyBtn,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(context, 4)
+                }
+            )
+            actionsRow.addView(
+                shareBtn,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(context, 4)
+                }
+            )
+            root.addView(actionsRow)
+        }
+
+        val hintView = TextView(context).apply {
+            text = "Arraste para mover • Toque para fechar"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f * scale)
+            setPadding(0, dp(context, 4), 0, 0)
+            if (clampedAlpha < 0.75f) setShadowLayer(3f, 0f, 1f, Color.BLACK)
+        }
+        root.addView(hintView)
+
+        return root to bestOfferBadge
+    }
+
+    private fun buildMetricColumn(
+        context: Context,
+        label: String,
+        value: String,
+        valueColor: Int,
+        scale: Float
+    ): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(context).apply {
+                text = label
+                setTextColor(Color.parseColor("#CBD5E1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f * scale)
+                setTypeface(typeface, Typeface.BOLD)
+                setShadowLayer(3f, 0f, 1f, Color.BLACK)
+            })
+            addView(TextView(context).apply {
+                text = value
+                setTextColor(valueColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale)
+                setTypeface(typeface, Typeface.BOLD)
+                setShadowLayer(4f, 0f, 1f, Color.BLACK)
+            })
+        }
+    }
+
+    private fun buildChipButton(
+        context: Context,
+        label: String,
+        scale: Float,
+        bgAlpha: Float,
+        onClick: () -> Unit
+    ): TextView {
+        val chipAlpha = (bgAlpha.coerceIn(0.35f, 1.0f) * 255).roundToInt()
+        return TextView(context).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#F1F5F9"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * scale)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(chipAlpha, 30, 41, 59))
+                cornerRadius = dp(context, 10).toFloat()
+                setStroke(dp(context, 1), Color.argb(chipAlpha, 71, 85, 105))
+            }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun dp(context: Context, value: Int): Int {
+        return (value * context.resources.displayMetrics.density).roundToInt()
+    }
+}

@@ -1,0 +1,313 @@
+package com.example.service
+
+import android.app.Activity
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.view.WindowManager
+import com.example.RotaLucroApp
+import com.example.domain.ReadSource
+import com.example.domain.RideOfferParser
+import com.example.domain.RidePlatform
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+
+class ScreenCaptureService : Service() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var scanLoopJob: Job? = null
+
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+
+    private var lastFrameHash: Long = 0L
+    private var lastOcrAt: Long = 0L
+    private val lastAnalyzedByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
+
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            stopSelfCleanly()
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelfCleanly()
+                return START_NOT_STICKY
+            }
+            ACTION_SCAN_NOW -> {
+                serviceScope.launch { captureAndAnalyzeFrame(force = true) }
+                return START_STICKY
+            }
+            ACTION_START -> {
+                startForegroundWithType()
+                val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+                val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(EXTRA_DATA)
+                }
+                if (resultCode == Activity.RESULT_OK && data != null) {
+                    setupProjection(resultCode, data)
+                } else {
+                    stopSelfCleanly()
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun startForegroundWithType() {
+        val notification = RideNotificationHelper.buildCaptureNotification(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                RideNotificationHelper.NOTIFICATION_ID_CAPTURE,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+        } else {
+            startForeground(RideNotificationHelper.NOTIFICATION_ID_CAPTURE, notification)
+        }
+    }
+
+    private fun setupProjection(resultCode: Int, data: Intent) {
+        val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        val projection = mgr?.getMediaProjection(resultCode, data)
+        if (projection == null) {
+            stopSelfCleanly()
+            return
+        }
+
+        releaseProjectionResources()
+        mediaProjection = projection
+        projection.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+
+        // Low-memory capture scaling optimized for 4GB RAM tablets and phones
+        val (width, height, densityDpi) = getCaptureMetrics()
+        val aspect = height.toFloat() / width.coerceAtLeast(1).toFloat()
+        val scaledWidth = (width / 3).coerceIn(320, 540)
+        val scaledHeight = (scaledWidth * aspect).toInt().coerceAtLeast(480)
+
+        val reader = ImageReader.newInstance(scaledWidth, scaledHeight, PixelFormat.RGBA_8888, 2)
+        imageReader = reader
+        virtualDisplay = projection.createVirtualDisplay(
+            "GiroProNexusScreenShare",
+            scaledWidth,
+            scaledHeight,
+            densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            reader.surface,
+            null,
+            null
+        )
+
+        (application as? RotaLucroApp)?.rideRepository?.setScreenShareRunning(true)
+
+        scanLoopJob?.cancel()
+        scanLoopJob = serviceScope.launch {
+            while (isActive) {
+                captureAndAnalyzeFrame(force = false)
+                delay(750L)
+            }
+        }
+    }
+
+    private suspend fun captureAndAnalyzeFrame(force: Boolean) {
+        val reader = imageReader ?: return
+        val image = try {
+            reader.acquireLatestImage()
+        } catch (_: Exception) {
+            null
+        } ?: return
+
+        val bitmap: Bitmap? = try {
+            val plane = image.planes.firstOrNull() ?: return
+            val buffer = plane.buffer
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val rowPadding = rowStride - pixelStride * image.width
+            val rawBitmap = Bitmap.createBitmap(
+                image.width + rowPadding / pixelStride,
+                image.height,
+                Bitmap.Config.ARGB_8888
+            )
+            rawBitmap.copyPixelsFromBuffer(buffer)
+            if (rowPadding == 0) {
+                rawBitmap
+            } else {
+                Bitmap.createBitmap(rawBitmap, 0, 0, image.width, image.height).also {
+                    rawBitmap.recycle()
+                }
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            image.close()
+        }
+
+        if (bitmap == null) return
+
+        try {
+            val now = System.currentTimeMillis()
+            val frameHash = computeQuickFrameHash(bitmap)
+            if (!force && frameHash == lastFrameHash && (now - lastOcrAt) < 3000L) {
+                return
+            }
+            lastFrameHash = frameHash
+            lastOcrAt = now
+
+            // Split-screen spatial clustering keeps left/right or top/bottom apps strictly isolated
+            val panels = OcrHelper.recognizeBitmapPanels(bitmap)
+            if (panels.isEmpty()) return
+
+            val app = application as? RotaLucroApp ?: return
+            val targets = app.rideRepository.getCurrentTargets()
+
+            for (panelText in panels) {
+                if (panelText.length < 8) continue
+                val parsed = RideOfferParser.parse(
+                    rawText = panelText,
+                    targets = targets,
+                    source = ReadSource.SCREEN_SHARE
+                ) ?: continue
+
+                val signature = OverlayHudManager.buildRideSignature(parsed)
+                if (!force && OverlayHudManager.shouldSkipForDismissedOffer(parsed.platform, signature)) {
+                    continue
+                }
+
+                val prev = lastAnalyzedByPlatform[parsed.platform]
+                if (!force && prev != null && prev.first == signature && (now - prev.second) < 25000L) {
+                    continue
+                }
+                lastAnalyzedByPlatform[parsed.platform] = signature to now
+
+                val saved = app.rideRepository.recordRide(parsed)
+                if (targets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(this)) {
+                    OverlayHudManager.showRide(
+                        context = this,
+                        ride = saved,
+                        targets = targets,
+                        forceShow = force
+                    )
+                }
+                RideNotificationHelper.showRideAlertNotification(this, saved)
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /**
+     * Zero-allocation 24-point grid fingerprint across left, center, and right regions
+     * so unchanged frames skip ML Kit OCR completely on 4GB RAM tablets.
+     */
+    private fun computeQuickFrameHash(bitmap: Bitmap): Long {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return 0L
+        var hash = 1125899906842597L
+        for (gx in 1..6) {
+            val x = (w * gx / 7).coerceIn(0, w - 1)
+            for (gy in 1..4) {
+                val y = (h * gy / 5).coerceIn(0, h - 1)
+                val px = bitmap.getPixel(x, y) and 0xF0F0F0
+                hash = hash * 31L + px.toLong()
+            }
+        }
+        return hash
+    }
+
+    private fun getCaptureMetrics(): Triple<Int, Int, Int> {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val densityDpi = resources.displayMetrics.densityDpi
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.maximumWindowMetrics.bounds
+            Triple(bounds.width(), bounds.height(), densityDpi)
+        } else {
+            val dm = resources.displayMetrics
+            Triple(dm.widthPixels, dm.heightPixels, densityDpi)
+        }
+    }
+
+    private fun releaseProjectionResources() {
+        scanLoopJob?.cancel()
+        scanLoopJob = null
+        try {
+            virtualDisplay?.release()
+        } catch (_: Exception) {
+        }
+        virtualDisplay = null
+        try {
+            imageReader?.close()
+        } catch (_: Exception) {
+        }
+        imageReader = null
+        try {
+            mediaProjection?.unregisterCallback(projectionCallback)
+            mediaProjection?.stop()
+        } catch (_: Exception) {
+        }
+        mediaProjection = null
+    }
+
+    private fun stopSelfCleanly() {
+        releaseProjectionResources()
+        (application as? RotaLucroApp)?.rideRepository?.setScreenShareRunning(false)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        releaseProjectionResources()
+        (application as? RotaLucroApp)?.rideRepository?.setScreenShareRunning(false)
+        serviceScope.cancel()
+    }
+
+    companion object {
+        const val ACTION_START = "com.example.action.SCREEN_SHARE_START"
+        const val ACTION_STOP = "com.example.action.SCREEN_SHARE_STOP"
+        const val ACTION_SCAN_NOW = "com.example.action.SCREEN_SHARE_SCAN_NOW"
+        const val EXTRA_RESULT_CODE = "extra_result_code"
+        const val EXTRA_DATA = "extra_data"
+
+        fun createStartIntent(context: Context, resultCode: Int, data: Intent): Intent {
+            return Intent(context, ScreenCaptureService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_RESULT_CODE, resultCode)
+                putExtra(EXTRA_DATA, data)
+            }
+        }
+
+        fun createStopIntent(context: Context): Intent {
+            return Intent(context, ScreenCaptureService::class.java).apply {
+                action = ACTION_STOP
+            }
+        }
+    }
+}

@@ -1,0 +1,199 @@
+package com.example.service
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import com.example.R
+import com.example.domain.ParsedRide
+import com.example.domain.RideShareFormatter
+import java.util.concurrent.atomic.AtomicInteger
+
+object RideNotificationHelper {
+    const val CHANNEL_CAPTURE = "rotalucro_capture"
+    const val CHANNEL_ALERT = "rotalucro_ride_alert"
+    const val NOTIFICATION_ID_CAPTURE = 1001
+    private const val GROUP_KEY_RIDES = "giro_pro_nexus_rides"
+    private val notificationSeq = AtomicInteger(2000)
+
+    fun createNotificationChannels(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+
+            val captureChannel = NotificationChannel(
+                CHANNEL_CAPTURE,
+                context.getString(R.string.notification_channel_capture_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = context.getString(R.string.notification_channel_capture_desc)
+                setShowBadge(false)
+            }
+
+            val alertChannel = NotificationChannel(
+                CHANNEL_ALERT,
+                context.getString(R.string.notification_channel_alert_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = context.getString(R.string.notification_channel_alert_desc)
+            }
+
+            manager.createNotificationChannel(captureChannel)
+            manager.createNotificationChannel(alertChannel)
+        }
+    }
+
+    fun areNotificationsAllowed(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    fun buildCaptureNotification(context: Context): Notification {
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            context,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(context, ScreenCaptureService::class.java).apply {
+            action = ScreenCaptureService.ACTION_STOP
+        }
+        val stopPending = PendingIntent.getService(
+            context,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val scanNowIntent = Intent(context, ScreenCaptureService::class.java).apply {
+            action = ScreenCaptureService.ACTION_SCAN_NOW
+        }
+        val scanNowPending = PendingIntent.getService(
+            context,
+            2,
+            scanNowIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(context, CHANNEL_CAPTURE)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Giro Pró Nexus • Compartilhamento ativo")
+            .setContentText("Lendo ofertas de corrida na tela em tempo real.")
+            .setOngoing(true)
+            .setContentIntent(openPending)
+            .addAction(0, "Ler agora", scanNowPending)
+            .addAction(0, "Encerrar", stopPending)
+            .build()
+    }
+
+    fun showRideAlertNotification(context: Context, ride: ParsedRide) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        val notifId = if (ride.id > 0L) {
+            (2000 + (ride.id % 100000L)).toInt()
+        } else {
+            notificationSeq.incrementAndGet()
+        }
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            context,
+            notifId * 10 + 1,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, RideShareFormatter.toShareSummary(ride))
+        }
+        val chooserIntent = Intent.createChooser(shareIntent, "Compartilhar corrida").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val sharePending = PendingIntent.getActivity(
+            context,
+            notifId * 10 + 2,
+            chooserIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val ratingSuffix = ride.passengerRating?.let {
+            " • ★ ${RideShareFormatter.formatDecimal(it, 2)}"
+        }.orEmpty()
+
+        val title = "${ride.platform.displayName} • ${ride.verdict.label}: ${RideShareFormatter.formatBrl(ride.rsPerKm)}/km • ${RideShareFormatter.formatBrl(ride.rsPerHour)}/h$ratingSuffix"
+        val compactBody = "Bruto ${RideShareFormatter.formatBrl(ride.totalFare)} • Líq ${RideShareFormatter.formatBrl(ride.netProfit)} • ${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min"
+
+        val expandedBody = buildString {
+            append(compactBody)
+            if (ride.originAddress.isNotBlank()) {
+                appendLine()
+                append("Origem: ${ride.originAddress}")
+            }
+            if (ride.destinationAddress.isNotBlank()) {
+                appendLine()
+                append("Destino: ${ride.destinationAddress}")
+            }
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ALERT)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(
+                if (ride.destinationAddress.isNotBlank()) {
+                    "Destino: ${ride.destinationAddress}"
+                } else {
+                    compactBody
+                }
+            )
+            .setStyle(NotificationCompat.BigTextStyle().bigText(expandedBody))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setGroup(GROUP_KEY_RIDES)
+            .setAutoCancel(true)
+            .setContentIntent(openPending)
+
+        val mapsUrl = RideShareFormatter.buildGoogleMapsUrl(ride.originAddress, ride.destinationAddress)
+        if (mapsUrl != null) {
+            val mapsIntent = Intent(Intent.ACTION_VIEW, Uri.parse(mapsUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val mapsPending = PendingIntent.getActivity(
+                context,
+                notifId * 10 + 3,
+                mapsIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Ver no Maps", mapsPending)
+        }
+
+        builder.addAction(0, "Compartilhar", sharePending)
+
+        NotificationManagerCompat.from(context).notify(notifId, builder.build())
+    }
+}

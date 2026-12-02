@@ -1,0 +1,59 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(entities = [RideScanEntity::class, ExpenseEntity::class], version = 5, exportSchema = false)
+abstract class RideScanDatabase : RoomDatabase() {
+    abstract fun rideScanDao(): RideScanDao
+    abstract fun expenseDao(): ExpenseDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: RideScanDatabase? = null
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_scans ADD COLUMN originAddress TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE ride_scans ADD COLUMN destinationAddress TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_scans ADD COLUMN passengerRating REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_scans ADD COLUMN decisionStatusName TEXT NOT NULL DEFAULT 'PENDING'")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `expenses` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `categoryName` TEXT NOT NULL, `amountBrl` REAL NOT NULL, `note` TEXT NOT NULL, `timestampMillis` INTEGER NOT NULL)"
+                )
+            }
+        }
+
+        fun getInstance(context: Context): RideScanDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    RideScanDatabase::class.java,
+                    "rotalucro_scans.db"
+                )
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .build()
+                    .also { INSTANCE = it }
+            }
+        }
+    }
+}
