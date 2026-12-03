@@ -23,7 +23,7 @@ object RideNotificationHelper {
     const val CHANNEL_CAPTURE = "rotalucro_capture"
     const val CHANNEL_ALERT = "rotalucro_ride_alert"
     const val NOTIFICATION_ID_CAPTURE = 1001
-    private const val GROUP_KEY_RIDES = "giro_pro_nexus_rides"
+    private const val GROUP_KEY_RIDES = "giro_leitor_rides"
     private val notificationSeq = AtomicInteger(2000)
 
     fun createNotificationChannels(context: Context) {

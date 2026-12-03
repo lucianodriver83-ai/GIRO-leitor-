@@ -63,12 +63,18 @@ fun HtmlBridgeScreen(
         val latest = uiState.latestRide
         if (latest != null) {
             val json = RideShareFormatter.toJson(latest)
-            val js = "window.dispatchEvent(new CustomEvent('giropronexus:ride', { detail: $json }));"
+            val js = """
+                window.dispatchEvent(new CustomEvent('giroleitor:ride', { detail: $json }));
+                window.dispatchEvent(new CustomEvent('giropronexus:ride', { detail: $json }));
+            """.trimIndent()
             wv?.evaluateJavascript(js, null)
         }
         val accepted = uiState.acceptedRides
         val acceptedJson = RideShareFormatter.toJsonArray(accepted)
-        val acceptedJs = "window.dispatchEvent(new CustomEvent('giropronexus:accepted_rides', { detail: $acceptedJson }));"
+        val acceptedJs = """
+            window.dispatchEvent(new CustomEvent('giroleitor:accepted_rides', { detail: $acceptedJson }));
+            window.dispatchEvent(new CustomEvent('giropronexus:accepted_rides', { detail: $acceptedJson }));
+        """.trimIndent()
         wv?.evaluateJavascript(acceptedJs, null)
 
         val bundleJson = RideShareFormatter.toFinancialExportJson(
@@ -77,7 +83,10 @@ fun HtmlBridgeScreen(
             targets = uiState.targets,
             period = RideShareFormatter.ExportPeriod.ALL
         )
-        val bundleJs = "window.dispatchEvent(new CustomEvent('giropronexus:bundle', { detail: $bundleJson }));"
+        val bundleJs = """
+            window.dispatchEvent(new CustomEvent('giroleitor:bundle', { detail: $bundleJson }));
+            window.dispatchEvent(new CustomEvent('giropronexus:bundle', { detail: $bundleJson }));
+        """.trimIndent()
         wv?.evaluateJavascript(bundleJs, null)
     }
 
@@ -215,6 +224,7 @@ private fun createConfiguredWebView(
         settings.allowContentAccess = true
         settings.allowFileAccess = false
 
+        addJavascriptInterface(bridge, "GiroLeitor")
         addJavascriptInterface(bridge, "GiroProNexus")
         webChromeClient = WebChromeClient()
         webViewClient = object : WebViewClient() {
@@ -235,7 +245,7 @@ private fun createConfiguredWebView(
                 null
             }
             if (!html.isNullOrBlank()) {
-                loadDataWithBaseURL("https://giropronexus.local/", html, "text/html", "UTF-8", null)
+                loadDataWithBaseURL("https://giroleitor.local/", html, "text/html", "UTF-8", null)
             } else {
                 loadData("<html><body><p>Não foi possível abrir o arquivo HTML.</p></body></html>", "text/html", "UTF-8")
             }

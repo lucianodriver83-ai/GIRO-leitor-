@@ -157,4 +157,37 @@ class ExampleRobolectricTest {
         assertEquals("RECUSADA", rejectedObj.getString("situacao"))
         org.junit.Assert.assertFalse(rejectedObj.getBoolean("receitaConfirmada"))
     }
+
+    @Test
+    fun `overlay signature ignores address flicker and enforces 90s deduplication`() {
+        val targets = com.example.domain.DriverTargets()
+        val offerA = com.example.domain.RideOfferParser.parse(
+            "inDrive\nR$ 24,50\n1,5 km (4 min) até embarque\nAv. Brasil, 100\n7,0 km (15 min)\nRua das Palmeiras, 300\nOfereça",
+            targets,
+            com.example.domain.ReadSource.SCREEN_SHARE
+        )!!
+        // Same offer 10s later where OCR misread street number & minute countdown changed
+        val offerAFlickered = com.example.domain.RideOfferParser.parse(
+            "inDrive\nR$ 24,50\n1,5 km (3 min) até embarque\nAv Brasil 1OO\n7,0 km (14 min)\nRua das Palmeiras, 300\nOfereça",
+            targets,
+            com.example.domain.ReadSource.ACCESSIBILITY
+        )!!
+
+        val sigA = com.example.service.OverlayHudManager.buildRideSignature(offerA)
+        val sigFlicker = com.example.service.OverlayHudManager.buildRideSignature(offerAFlickered)
+        assertEquals(sigA, sigFlicker)
+
+        val t0 = 1_700_000_000_000L
+        org.junit.Assert.assertTrue(
+            com.example.service.OverlayHudManager.tryClaimOfferIfFresh(offerA.platform, sigA, nowMillis = t0)
+        )
+        // Duplicate read 30s later must be suppressed
+        org.junit.Assert.assertFalse(
+            com.example.service.OverlayHudManager.tryClaimOfferIfFresh(offerA.platform, sigFlicker, nowMillis = t0 + 30_000L)
+        )
+        // Same offer after 95s cooldown is allowed again
+        org.junit.Assert.assertTrue(
+            com.example.service.OverlayHudManager.tryClaimOfferIfFresh(offerA.platform, sigFlicker, nowMillis = t0 + 95_000L)
+        )
+    }
 }

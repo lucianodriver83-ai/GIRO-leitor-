@@ -1,0 +1,67 @@
+name: Gerar APK Giro Leitor
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Aceitar licenças do Android SDK
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Criar chave de teste (debug.keystore)
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 36500 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compilar APK Giro Leitor
+        run: |
+          sed -i 's/\r$//' gradlew || true
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Preparar arquivo para download direto
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Giro-Leitor-v3.0.apk
+
+      - name: Enviar APK nos Artifacts do Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: giro-leitor-apk
+          path: Giro-Leitor-v3.0.apk
+
+      - name: Publicar APK na aba Releases (download direto sem ZIP)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v3.0-${{ github.run_number }}"
+          gh release create "$TAG" Giro-Leitor-v3.0.apk \
+            --title "Giro Leitor 3.0 (#${{ github.run_number }})" \
+            --notes "APK atualizado do Giro Leitor 3.0. Baixe o arquivo Giro-Leitor-v3.0.apk diretamente abaixo." \
+            --latest

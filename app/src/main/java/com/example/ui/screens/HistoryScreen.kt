@@ -246,7 +246,7 @@ fun HistoryScreen(
                                     onClick = {
                                         val json = RideShareFormatter.toJsonArray(uiState.recentRides)
                                         viewModel.copyToClipboard(
-                                            label = "Giro Pró Nexus JSON",
+                                            label = "Giro Leitor JSON",
                                             content = json,
                                             feedback = "${uiState.recentRides.size} corridas copiadas em JSON!"
                                         )
@@ -294,7 +294,7 @@ fun HistoryScreen(
                                     onClick = {
                                         val json = RideShareFormatter.toJsonArray(uiState.acceptedRides)
                                         viewModel.copyToClipboard(
-                                            label = "Giro Pró Nexus Aceitas JSON",
+                                            label = "Giro Leitor Aceitas JSON",
                                             content = json,
                                             feedback = "${uiState.acceptedRides.size} corrida(s) aceita(s) copiada(s) para seu app HTML!"
                                         )
@@ -512,7 +512,7 @@ fun HistoryScreen(
                         period = period
                     )
                     viewModel.copyToClipboard(
-                        label = "Giro Pró Nexus Pacote Financeiro",
+                        label = "Giro Leitor Pacote Financeiro",
                         content = json,
                         feedback = "Pacote (${period.label}) copiado! Cole no seu Giro Financeiro."
                     )
@@ -534,7 +534,7 @@ fun HistoryScreen(
                 },
                 onSaveFileBundle = { period ->
                     pendingExportPeriod = period
-                    val fileName = "giro-pro-nexus-${period.name.lowercase()}.json"
+                    val fileName = "giro-leitor-${period.name.lowercase()}.json"
                     createJsonLauncher.launch(fileName)
                     showExportSheet = false
                 }

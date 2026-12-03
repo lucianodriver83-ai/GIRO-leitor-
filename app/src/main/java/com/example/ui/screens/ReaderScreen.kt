@@ -307,7 +307,7 @@ fun ReaderScreen(
                         },
                         onCopyJsonClick = {
                             viewModel.copyToClipboard(
-                                label = "Giro Pró Nexus JSON",
+                                label = "Giro Leitor JSON",
                                 content = RideShareFormatter.toJson(latest),
                                 feedback = "JSON copiado para seu app HTML!"
                             )
@@ -558,6 +558,18 @@ private fun HeroCockpitBanner(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isReadingActive) Color(0xFF00E676) else Color(0xFFCBD5E1),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+                Surface(
+                    color = Color(0xCC0F172A),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.7f))
+                ) {
+                    Text(
+                        text = "v${com.example.BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF38BDF8),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }

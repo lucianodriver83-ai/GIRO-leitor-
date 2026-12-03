@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -161,14 +162,33 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
         Triple(scanning, histFilter, platFilter)
     }
 
+    private data class AnalyticsBundle(
+        val hourly: List<HourlyEarningsStat>,
+        val best: List<HourlyEarningsStat>,
+        val platforms: List<PlatformComparisonStat>,
+        val regions: List<RegionEarningsStat>,
+        val cashflow: FinanceCashflowSummary
+    )
+
     private val dataTuple = combine(
         repository.targetsFlow,
         repository.latestRide,
         repository.recentRidesFlow,
         repository.recentExpensesFlow
     ) { targets, latest, history, expenses ->
-        Quintuple(targets, latest, history, expenses, Unit)
-    }
+        val hourly = RideAnalytics.computeHourlyStats(history)
+        val best = RideAnalytics.computeBestHours(hourly)
+        val platforms = RideAnalytics.computePlatformComparison(history)
+        val regions = RideAnalytics.computeRegionStats(history)
+        val cashflow = RideAnalytics.computeCashflowSummary(history, expenses)
+        Quintuple(
+            targets,
+            latest,
+            history,
+            expenses,
+            AnalyticsBundle(hourly, best, platforms, regions, cashflow)
+        )
+    }.flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<ReaderUiState> = combine(
         dataTuple,
@@ -179,12 +199,8 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
         val latest = data.second
         val history = data.third
         val expenses = data.fourth
+        val analytics = data.fifth
         val resolvedLatest = latest ?: history.firstOrNull()
-        val hourly = RideAnalytics.computeHourlyStats(history)
-        val best = RideAnalytics.computeBestHours(hourly)
-        val platforms = RideAnalytics.computePlatformComparison(history)
-        val regions = RideAnalytics.computeRegionStats(history)
-        val cashflow = RideAnalytics.computeCashflowSummary(history, expenses)
         ReaderUiState(
             targets = targets,
             latestRide = resolvedLatest,
@@ -197,12 +213,12 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             isScanningImage = uiFlags.first,
             historyFilter = uiFlags.second,
             platformFilter = uiFlags.third,
-            hourlyStats = hourly,
-            bestHours = best,
-            platformStats = platforms,
-            regionStats = regions,
+            hourlyStats = analytics.hourly,
+            bestHours = analytics.best,
+            platformStats = analytics.platforms,
+            regionStats = analytics.regions,
             recentExpenses = expenses,
-            cashflowSummary = cashflow
+            cashflowSummary = analytics.cashflow
         )
     }.stateIn(
         scope = viewModelScope,

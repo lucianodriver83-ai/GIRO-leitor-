@@ -39,6 +39,12 @@ class RideReaderAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        val eventType = event.eventType
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        ) {
+            return
+        }
         val eventPkg = event.packageName?.toString() ?: ""
         if (eventPkg == packageName) return
 
@@ -50,6 +56,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
         if (candidateRoots.isEmpty()) return
 
         val eventNow = System.currentTimeMillis()
+        val debounceMs = if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) 100L else 350L
         val windowPayloads = mutableListOf<Pair<String, String>>()
 
         for (root in candidateRoots) {
@@ -57,9 +64,9 @@ class RideReaderAccessibilityService : AccessibilityService() {
             if (windowPkg.isBlank() || windowPkg == packageName) continue
             if (!targets.readAllApps && !isMonitoredDriverPackage(windowPkg)) continue
 
-            // Per-package debounce (120ms) so left and right split-screen apps never block each other
+            // Per-package debounce so split-screen apps never block each other while avoiding GPS tick spam
             val prevScan = lastScanByPkg[windowPkg] ?: 0L
-            if (eventNow - prevScan < 120L) continue
+            if (eventNow - prevScan < debounceMs) continue
             lastScanByPkg[windowPkg] = eventNow
 
             val text = extractNodeText(root)
@@ -87,7 +94,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
 
                 val now = System.currentTimeMillis()
                 val prev = lastAnalyzedByPlatform[parsed.platform]
-                if (prev != null && prev.first == signature && (now - prev.second) < 25000L) {
+                if (prev != null && prev.first == signature && (now - prev.second) < 90_000L) {
                     continue
                 }
                 if (!OverlayHudManager.tryClaimOfferIfFresh(parsed.platform, signature, now)) {

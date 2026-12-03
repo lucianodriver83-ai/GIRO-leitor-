@@ -115,7 +115,7 @@ class ScreenCaptureService : Service() {
         val reader = ImageReader.newInstance(scaledWidth, scaledHeight, PixelFormat.RGBA_8888, 2)
         imageReader = reader
         virtualDisplay = projection.createVirtualDisplay(
-            "GiroProNexusScreenShare",
+            "GiroLeitorScreenShare",
             scaledWidth,
             scaledHeight,
             densityDpi,
@@ -144,11 +144,21 @@ class ScreenCaptureService : Service() {
             null
         } ?: return
 
+        val now = System.currentTimeMillis()
+        var preHash = 0L
+        var frameChanged = true
+
         val bitmap: Bitmap? = try {
             val plane = image.planes.firstOrNull() ?: return
             val buffer = plane.buffer
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
+            preHash = computeQuickBufferHash(buffer, image.width, image.height, pixelStride, rowStride)
+            frameChanged = preHash != lastFrameHash
+            if (!force && !frameChanged && (now - lastOcrAt) < 12_000L) {
+                return
+            }
+            buffer.rewind()
             val rowPadding = rowStride - pixelStride * image.width
             val rawBitmap = Bitmap.createBitmap(
                 image.width + rowPadding / pixelStride,
@@ -172,12 +182,7 @@ class ScreenCaptureService : Service() {
         if (bitmap == null) return
 
         try {
-            val now = System.currentTimeMillis()
-            val frameHash = computeQuickFrameHash(bitmap)
-            if (!force && frameHash == lastFrameHash && (now - lastOcrAt) < 3000L) {
-                return
-            }
-            lastFrameHash = frameHash
+            lastFrameHash = preHash
             lastOcrAt = now
 
             // Split-screen spatial clustering keeps left/right or top/bottom apps strictly isolated
@@ -201,7 +206,7 @@ class ScreenCaptureService : Service() {
                 }
 
                 val prev = lastAnalyzedByPlatform[parsed.platform]
-                if (!force && prev != null && prev.first == signature && (now - prev.second) < 25000L) {
+                if (!force && prev != null && prev.first == signature && (now - prev.second) < 90_000L) {
                     continue
                 }
                 if (!force && !OverlayHudManager.tryClaimOfferIfFresh(parsed.platform, signature, now)) {
@@ -226,20 +231,31 @@ class ScreenCaptureService : Service() {
     }
 
     /**
-     * Zero-allocation 24-point grid fingerprint across left, center, and right regions
-     * so unchanged frames skip ML Kit OCR completely on 4GB RAM tablets.
+     * Zero-allocation 24-point grid fingerprint computed directly on the ImageReader ByteBuffer
+     * so unchanged frames avoid both Bitmap allocation and ML Kit OCR on 4GB RAM devices.
      */
-    private fun computeQuickFrameHash(bitmap: Bitmap): Long {
-        val w = bitmap.width
-        val h = bitmap.height
-        if (w <= 0 || h <= 0) return 0L
+    private fun computeQuickBufferHash(
+        buffer: java.nio.ByteBuffer,
+        width: Int,
+        height: Int,
+        pixelStride: Int,
+        rowStride: Int
+    ): Long {
+        if (width <= 0 || height <= 0 || pixelStride <= 0 || rowStride <= 0) return 0L
+        val limit = buffer.limit()
         var hash = 1125899906842597L
         for (gx in 1..6) {
-            val x = (w * gx / 7).coerceIn(0, w - 1)
+            val x = (width * gx / 7).coerceIn(0, width - 1)
             for (gy in 1..4) {
-                val y = (h * gy / 5).coerceIn(0, h - 1)
-                val px = bitmap.getPixel(x, y) and 0xF0F0F0
-                hash = hash * 31L + px.toLong()
+                val y = (height * gy / 5).coerceIn(0, height - 1)
+                val offset = y * rowStride + x * pixelStride
+                if (offset + 2 < limit) {
+                    val r = buffer.get(offset).toInt() and 0xF0
+                    val g = buffer.get(offset + 1).toInt() and 0xF0
+                    val b = buffer.get(offset + 2).toInt() and 0xF0
+                    val quantized = (r shl 16) or (g shl 8) or b
+                    hash = hash * 31L + quantized.toLong()
+                }
             }
         }
         return hash

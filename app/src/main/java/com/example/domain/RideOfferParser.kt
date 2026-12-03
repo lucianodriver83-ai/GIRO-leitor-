@@ -14,10 +14,10 @@ import kotlin.math.roundToInt
 
 object RideOfferParser {
 
-    // Matches: R$ 24,50 | R$24.50 | + R$ 4,00 | R$ 15 (excludes rate strings like R$ 2,10/km or R$ 45/h)
-    private val currencyRegex = Regex("""(\+\s*)?R\$\s*(\d{1,4}(?:[.,]\d{1,2})?)(?!\s*/\s*(?:km|h|hora|min|m)\b)""", RegexOption.IGNORE_CASE)
+    // Matches: R$ 24,50 | R$24.50 | + R$ 4,00 | R$ 15 | OCR RS 24,50 (excludes rate strings like R$ 2,10/km or R$ 45/h)
+    private val currencyRegex = Regex("""(\+\s*)?(?:R\$|\bR[S\$])\s*(\d{1,4}(?:[.,]\d{1,2})?)(?!\s*/\s*(?:km|h|hora|min|m)\b)""", RegexOption.IGNORE_CASE)
 
-    // Fallback currency without R$ if near ride context (e.g., "24,50" standalone on Uber/99 cards)
+    // Fallback currency without R$ if near ride context (manual paste / photo OCR only)
     private val standaloneDecimalBrlRegex = Regex("""\b(\d{1,3},\d{2})\b(?!\s*/\s*(?:km|h|hora|min|m)\b)""")
 
     // Matches: 1,8 km | 12.4 km | 850 m | 450 metros (excludes speed like 60 km/h)
@@ -36,7 +36,7 @@ object RideOfferParser {
         RegexOption.IGNORE_CASE
     )
 
-    private val explicitOriginRegex = Regex("""^(?:origem|embarque|coleta|de)\s*[:\-]\s*(.+)$""", RegexOption.IGNORE_CASE)
+    private val explicitOriginRegex = Regex("""^(?:origem|embarque|coleta|retirada|de)\s*[:\-]\s*(.+)$""", RegexOption.IGNORE_CASE)
     private val explicitDestRegex = Regex("""^(?:destino|desembarque|entrega|para)\s*[:\-]\s*(.+)$""", RegexOption.IGNORE_CASE)
 
     // Passenger rating patterns: ★ 4,88 | ⭐ 4.92 | Nota: 4,85 | 4,90 ★ | 4,82 (120) | standalone 4,92
@@ -45,12 +45,32 @@ object RideOfferParser {
     private val standaloneRatingRegex = Regex("""^[★⭐]?\s*([2-5][.,]\d{2})\s*[★⭐]?$""")
 
     private val streetPrefixRegex = Regex(
-        """\b(rua|r\.|av\.|avenida|alameda|al\.|travessa|estrada|rodovia|rod\.|praça|pça|largo|vila|jardim|jd\.|parque|setor|quadra)\b""",
+        """\b(rua|r\.|av\.|avenida|alameda|al\.|travessa|estrada|rodovia|rod\.|praça|pça|largo|vila|jardim|jd\.|parque|setor|quadra|marginal|viaduto|ponte|shopping|aeroporto|terminal|rodovi[áa]ria|esta[çc][ãa]o|metr[ôo]|hospital|condom[íi]nio|cond\.|residencial)\b""",
         RegexOption.IGNORE_CASE
     )
 
     private val uiNoiseRegex = Regex(
-        """^(uber|uberx|uber comfort|uber black|99pop|99moto|99plus|99|indrive|ifood|lalamove|aceitar|recusar|ofertar|ofereça|viagem|corrida|até embarque|dinheiro|cartão|pix)$""",
+        """^(uber|uberx|uber comfort|uber black|99pop|99moto|99plus|99|indrive|ifood|ifood entrega|lalamove|aceitar|recusar|ofertar|ofereça|viagem|corrida|entrega|coleta|retirada|embarque|desembarque|até embarque|dinheiro|cartão|pix|maquininha|prioridade|conforto|exclusiva|nova corrida|radar|turbo|promo|flash|bag|vip|online|offline)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val selfAppNoiseRegex = Regex(
+        """(giro\s+leitor|giro\s+pr[óo]|ganho\s*/\s*km|ganho\s*/\s*hora|arraste\s+para\s+mover|toque\s+para\s+fechar|melhor\s+oferta\s+na\s+tela\s+dividida|modo\s+autom[áa]tico|simular\s+leitura|ver\s+no\s+maps|exportar\s+para\s+giro\s+financeiro|leitor\s+autom[áa]tico|conclu[íi]da\s*✓|aceita\s*✓|recusada\s*✕)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val completedOrSummaryNoiseRegex = Regex(
+        """(viagem\s+conclu[íi]da|corrida\s+finalizada|entrega\s+conclu[íi]da|voc[êe]\s+ganhou|ganhos\s+da\s+viagem|resumo\s+de\s+ganhos|relat[óo]rio\s+de\s+ganhos|hist[óo]rico\s+de\s+viagens|detalhes\s+da\s+viagem|ajuda\s+com\s+esta\s+viagem|avaliar\s+passageiro|recibo\s+da\s+viagem|seu\s+ganho\s+total)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val activeTripOrIdleNoiseRegex = Regex(
+        """(finalizar\s+(?:corrida|viagem|entrega)|iniciar\s+(?:corrida|viagem)|passageiro\s+a\s+bordo|cheguei\s+ao\s+local|aguardando\s+passageiro|viagem\s+em\s+andamento|voc[êe]\s+est[áa]\s+(?:online|offline)|[áa]rea\s+de\s+(?:alta\s+demanda|din[âa]mica)|navegar\s+com\s+|siga\s+em\s+frente|procurando\s+(?:corridas|viagens|passageiros)|ficar\s+offline|vire\s+[àa]\s+(?:direita|esquerda)|em\s+\d+\s+(?:metros|m),?\s+vire)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val explicitOfferTriggerRegex = Regex(
+        """\b(aceitar|recusar|ofere[çc]a|ofertar|propor|tocar\s+para\s+aceitar|radar\s+de\s+viagens|corrida\s+exclusiva|nova\s+corrida|chamado|solicita[çc][ãa]o|aceitar\s+por|at[ée]\s+embarque|coleta)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -76,12 +96,20 @@ object RideOfferParser {
             .joinToString("\n")
             .ifBlank { cleaned }
 
+        val isAutomaticSource = source == ReadSource.ACCESSIBILITY || source == ReadSource.SCREEN_SHARE
+        if (isAutomaticSource) {
+            if (platform == RidePlatform.GENERIC) return null
+            if (selfAppNoiseRegex.containsMatchIn(cleaned)) return null
+            if (completedOrSummaryNoiseRegex.containsMatchIn(cleaned)) return null
+        }
+
         // 1. Extract monetary amounts
         val currencyMatches = currencyRegex.findAll(fareSourceText).toList()
+        val hasExplicitCurrency = currencyMatches.isNotEmpty()
         var mainFare = 0.0
         var bonusFare = 0.0
 
-        if (currencyMatches.isNotEmpty()) {
+        if (hasExplicitCurrency) {
             val regularAmounts = mutableListOf<Double>()
             val bonusAmounts = mutableListOf<Double>()
             for (m in currencyMatches) {
@@ -92,7 +120,7 @@ object RideOfferParser {
             }
             mainFare = regularAmounts.maxOrNull() ?: bonusAmounts.firstOrNull() ?: 0.0
             bonusFare = if (regularAmounts.isNotEmpty()) bonusAmounts.sum() else 0.0
-        } else {
+        } else if (!isAutomaticSource) {
             val fallbackValues = standaloneDecimalBrlRegex.findAll(fareSourceText)
                 .mapNotNull { parsePtNumber(it.groupValues[1]) }
                 .filter { it in 4.0..2000.0 }
@@ -177,6 +205,22 @@ object RideOfferParser {
         // 5. Extract Passenger Rating (1.00..5.00)
         val passengerRating = extractPassengerRating(lines)
 
+        // 6. For automatic background readers (Accessibility / Screen Share), only trigger on real incoming offers
+        // with clear ride parameters: known ride app + R$ fare + km + origin & destination route points.
+        if (isAutomaticSource) {
+            val hasExplicitOfferAction = explicitOfferTriggerRegex.containsMatchIn(cleaned)
+            val looksLikeActiveOrIdleScreen = activeTripOrIdleNoiseRegex.containsMatchIn(cleaned)
+            if (looksLikeActiveOrIdleScreen && !hasExplicitOfferAction) {
+                return null
+            }
+            val hasOriginAndDestination = originAddress.isNotBlank() &&
+                destinationAddress.isNotBlank() &&
+                (!originAddress.equals(destinationAddress, ignoreCase = true) || distancesKm.size >= 2)
+            if (!hasOriginAndDestination) {
+                return null
+            }
+        }
+
         val totalFare = mainFare + bonusFare
         val rsPerKm = totalFare / effectiveKm
         val rsPerHour = totalFare / (effectiveMinutes / 60.0)
@@ -247,34 +291,58 @@ object RideOfferParser {
         var explicitOrigin = ""
         var explicitDest = ""
         val addressCandidates = mutableListOf<String>()
+        var prevWasMetricLine = false
 
         for (line in lines) {
             val originMatch = explicitOriginRegex.matchEntire(line)
             if (originMatch != null) {
                 explicitOrigin = originMatch.groupValues[1].trim()
+                prevWasMetricLine = false
                 continue
             }
             val destMatch = explicitDestRegex.matchEntire(line)
             if (destMatch != null) {
                 explicitDest = destMatch.groupValues[1].trim()
+                prevWasMetricLine = false
                 continue
             }
 
-            if (uiNoiseRegex.matches(line)) continue
-            if (currencyRegex.containsMatchIn(line)) continue
+            if (currencyRegex.containsMatchIn(line)) {
+                prevWasMetricLine = false
+                continue
+            }
             // Skip pure distance/time lines like "1,4 km (4 min) até embarque"
-            val isPureMetricLine = distanceRegex.containsMatchIn(line) &&
+            val isPureMetricLine = (distanceRegex.containsMatchIn(line) || minutesRegex.containsMatchIn(line) || hourMinRegex.containsMatchIn(line)) &&
                 !streetPrefixRegex.containsMatchIn(line) &&
                 !line.contains(" - ")
-            if (isPureMetricLine) continue
+            if (isPureMetricLine) {
+                prevWasMetricLine = true
+                continue
+            }
             // Skip pure rating lines like "4,92" or "★ 4.95"
-            if (line.matches(Regex("""^[★⭐]?\s*\d[.,]\d{1,2}(\s*\(\d+\))?$"""))) continue
+            if (line.matches(Regex("""^[★⭐]?\s*\d[.,]\d{1,2}(\s*\(\d+\))?$"""))) {
+                continue
+            }
+            if (uiNoiseRegex.matches(line) ||
+                navNoiseRegex.containsMatchIn(line) ||
+                walletOrSummaryNoiseRegex.containsMatchIn(line) ||
+                activeTripOrIdleNoiseRegex.containsMatchIn(line) ||
+                completedOrSummaryNoiseRegex.containsMatchIn(line)
+            ) {
+                prevWasMetricLine = false
+                continue
+            }
 
+            val hasLetters = line.any { it.isLetter() }
             val looksLikeAddress = streetPrefixRegex.containsMatchIn(line) ||
                 line.contains(",") ||
-                line.contains(" - ")
-            if (looksLikeAddress && line.length in 5..120) {
+                line.contains(" - ") ||
+                (prevWasMetricLine && hasLetters && !explicitOfferTriggerRegex.matches(line))
+            if (looksLikeAddress && hasLetters && line.length in 4..120) {
                 addressCandidates.add(line)
+                prevWasMetricLine = false
+            } else {
+                prevWasMetricLine = false
             }
         }
 

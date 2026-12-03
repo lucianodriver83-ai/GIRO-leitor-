@@ -58,7 +58,9 @@ class RideOfferParserTest {
             iFood Entrega
             R$ 14,50 + R$ 3,00
             850 m (4 min) coleta
+            Rua Augusta, 200 - Consolação
             4,15 km (16 min) entrega
+            Alameda Santos, 900 - Cerqueira César
         """.trimIndent()
 
         val result = RideOfferParser.parse(sample, defaultTargets, ReadSource.SCREEN_SHARE)
@@ -105,7 +107,9 @@ class RideOfferParserTest {
             R$ 22,50
             R$ 2,25/km
             1,5 km (4 min)
+            Av. Rebouças, 500 - Pinheiros
             8,5 km (16 min)
+            Rua Oscar Freire, 800 - Jardins
         """.trimIndent()
 
         val result = RideOfferParser.parse(sample, defaultTargets, ReadSource.SCREEN_SHARE)
@@ -120,9 +124,9 @@ class RideOfferParserTest {
     fun isolatesSplitScreenLeftAndRightAppsWithoutMixingValues() {
         val blocks = listOf(
             com.example.service.OcrTextBlockBox("UberX\nR$ 32,00", left = 40, top = 120, right = 420, bottom = 220),
-            com.example.service.OcrTextBlockBox("1,5 km (4 min)\n8,5 km (16 min)", left = 40, top = 250, right = 430, bottom = 360),
+            com.example.service.OcrTextBlockBox("1,5 km (4 min)\nAv. Paulista, 1000\n8,5 km (16 min)\nRua Vergueiro, 2100", left = 40, top = 250, right = 430, bottom = 360),
             com.example.service.OcrTextBlockBox("99Pop\nR$ 12,00", left = 620, top = 130, right = 980, bottom = 220),
-            com.example.service.OcrTextBlockBox("2,0 km (6 min)\n8,0 km (24 min)", left = 620, top = 260, right = 990, bottom = 360)
+            com.example.service.OcrTextBlockBox("2,0 km (6 min)\nAv. Brasil, 400\n8,0 km (24 min)\nRua Augusta, 1500", left = 620, top = 260, right = 990, bottom = 360)
         )
 
         val panels = com.example.service.OcrHelper.splitBlocksIntoPanels(blocks, width = 1080, height = 720)
@@ -147,7 +151,9 @@ class RideOfferParserTest {
             R$ 28,00
             ★ 4,55
             2,0 km (5 min)
+            Av. Paulista, 900 - Bela Vista
             8,0 km (15 min)
+            Rua Haddock Lobo, 300 - Cerqueira César
         """.trimIndent()
 
         val result = RideOfferParser.parse(goodPayLowRating, defaultTargets, ReadSource.ACCESSIBILITY)!!
@@ -161,12 +167,123 @@ class RideOfferParserTest {
             R$ 28,00
             4,92 (110)
             2,0 km (5 min)
+            Bela Vista
             8,0 km (15 min)
+            Pinheiros
         """.trimIndent()
 
         val goodResult = RideOfferParser.parse(highRatingSample, defaultTargets, ReadSource.ACCESSIBILITY)!!
         assertEquals(4.92, goodResult.passengerRating ?: 0.0, 0.01)
         assertEquals(com.example.domain.RatingStatus.GOOD, RideOfferParser.evaluateRatingStatus(goodResult.passengerRating, defaultTargets))
         assertEquals(RideVerdict.OTIMA, goodResult.verdict)
+    }
+
+    @Test
+    fun automaticReadersIgnoreActiveTripsNavigationAndIdleScreens() {
+        val activeTripScreen = """
+            Uber
+            Passageiro a bordo
+            Finalizar viagem
+            4,2 km (11 min)
+            R$ 18,90
+            Rua das Flores, 120 - Centro
+        """.trimIndent()
+        assertNull(RideOfferParser.parse(activeTripScreen, defaultTargets, ReadSource.ACCESSIBILITY))
+        assertNull(RideOfferParser.parse(activeTripScreen, defaultTargets, ReadSource.SCREEN_SHARE))
+
+        val navigationScreen = """
+            99Motorista
+            Em 250 m, vire à direita na Av. Brasil
+            3,8 km • 9 min
+            + R$ 4,00
+        """.trimIndent()
+        assertNull(RideOfferParser.parse(navigationScreen, defaultTargets, ReadSource.ACCESSIBILITY))
+        assertNull(RideOfferParser.parse(navigationScreen, defaultTargets, ReadSource.SCREEN_SHARE))
+
+        val idleOnlineScreen = """
+            Uber Driver
+            Você está online
+            Procurando corridas
+            Ir para área de alta demanda • 2,4 km
+            R$ 12,00
+            Ficar offline
+        """.trimIndent()
+        assertNull(RideOfferParser.parse(idleOnlineScreen, defaultTargets, ReadSource.ACCESSIBILITY))
+        assertNull(RideOfferParser.parse(idleOnlineScreen, defaultTargets, ReadSource.SCREEN_SHARE))
+
+        val noOriginDestAddresses = """
+            UberX
+            R$ 28,00
+            4,95 ★
+            2,0 km (5 min)
+            8,0 km (15 min)
+        """.trimIndent()
+        assertNull(RideOfferParser.parse(noOriginDestAddresses, defaultTargets, ReadSource.ACCESSIBILITY))
+        assertNull(RideOfferParser.parse(noOriginDestAddresses, defaultTargets, ReadSource.SCREEN_SHARE))
+
+        val onlyOneAddress = """
+            99Pop
+            R$ 24,00
+            1,5 km (4 min)
+            Av. Paulista, 1000 - Bela Vista
+            6,5 km (15 min)
+            Aceitar
+        """.trimIndent()
+        assertNull(RideOfferParser.parse(onlyOneAddress, defaultTargets, ReadSource.ACCESSIBILITY))
+        assertNull(RideOfferParser.parse(onlyOneAddress, defaultTargets, ReadSource.SCREEN_SHARE))
+
+        // Manual paste still works for partial/quick calculations
+        assertNotNull(RideOfferParser.parse(onlyOneAddress, defaultTargets, ReadSource.MANUAL_PASTE))
+    }
+
+    @Test
+    fun automaticReadersIgnoreGiroLeitorUiAndCompletedReceipts() {
+        val giroLeitorOverlayOrCard = """
+            Giro Leitor
+            Uber • R$ 26,80
+            GANHO / KM
+            R$ 2,79/km
+            Av. Paulista, 1000 - Bela Vista
+            Rua dos Pinheiros, 450 - Pinheiros
+            9,6 km • 22 min
+            Arraste para mover • Toque para fechar
+        """.trimIndent()
+        assertNull(RideOfferParser.parse(giroLeitorOverlayOrCard, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNull(RideOfferParser.parse(giroLeitorOverlayOrCard, defaultTargets, ReadSource.ACCESSIBILITY))
+
+        val completedTripReceipt = """
+            Uber
+            Viagem concluída
+            Você ganhou R$ 26,80
+            1,4 km (4 min)
+            Av. Paulista, 1000 - Bela Vista
+            8,2 km (18 min)
+            Rua dos Pinheiros, 450 - Pinheiros
+        """.trimIndent()
+        assertNull(RideOfferParser.parse(completedTripReceipt, defaultTargets, ReadSource.ACCESSIBILITY))
+        assertNull(RideOfferParser.parse(completedTripReceipt, defaultTargets, ReadSource.SCREEN_SHARE))
+    }
+
+    @Test
+    fun automaticReadersStillParseQueuedOfferOverActiveOrOnlineScreen() {
+        val queuedOfferOverTrip = """
+            Você está online
+            Nova corrida UberX
+            R$ 29,40
+            ★ 4,91
+            1,6 km (4 min) até embarque
+            Av. Paulista, 1000 - Bela Vista
+            7,8 km (16 min)
+            Rua dos Pinheiros, 450 - Pinheiros
+            Aceitar
+            Recusar
+        """.trimIndent()
+
+        val parsedAcc = RideOfferParser.parse(queuedOfferOverTrip, defaultTargets, ReadSource.ACCESSIBILITY)
+        val parsedOcr = RideOfferParser.parse(queuedOfferOverTrip, defaultTargets, ReadSource.SCREEN_SHARE)
+        assertNotNull(parsedAcc)
+        assertNotNull(parsedOcr)
+        assertEquals(RidePlatform.UBER, parsedAcc!!.platform)
+        assertEquals(29.40, parsedAcc.totalFare, 0.01)
     }
 }

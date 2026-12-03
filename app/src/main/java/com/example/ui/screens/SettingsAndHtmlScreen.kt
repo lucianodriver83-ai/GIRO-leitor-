@@ -716,7 +716,7 @@ fun SettingsAndHtmlScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Abra seu arquivo .html local ou link web aqui dentro. O Giro Leitor injeta automaticamente cada corrida lida na ponte window.GiroProNexus e dispara o evento 'giropronexus:ride'.",
+                            text = "Abra seu arquivo .html local ou link web aqui dentro. O Giro Leitor injeta automaticamente cada corrida lida na ponte window.GiroLeitor e dispara o evento 'giroleitor:ride'.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -777,19 +777,19 @@ fun SettingsAndHtmlScreen(
                         OutlinedButton(
                             onClick = {
                                 val snippet = """
-                                    window.addEventListener('giropronexus:ride', (e) => {
+                                    window.addEventListener('giroleitor:ride', (e) => {
                                       const corrida = e.detail;
-                                      // Campos: corrida.valorBruto, corrida.kmTotal, corrida.minutosTotal, corrida.rsPorKm, corrida.rsPorHora, corrida.app, corrida.aceita
+                                      // Campos: corrida.valorBruto, corrida.kmTotal, corrida.minutosTotal, corrida.rsPorKm, corrida.rsPorHora, corrida.app, corrida.situacao
                                       console.log('Nova corrida lida:', corrida);
                                     });
-                                    window.addEventListener('giropronexus:accepted_rides', (e) => {
-                                      const aceitas = e.detail; // Lista apenas das corridas marcadas como Aceita
+                                    window.addEventListener('giroleitor:accepted_rides', (e) => {
+                                      const aceitas = e.detail; // Lista apenas das corridas marcadas como Aceita/Concluída
                                       console.log('Corridas aceitas:', aceitas);
                                     });
-                                    // Leitura sob demanda: JSON.parse(window.GiroProNexus.getAcceptedRidesJson())
+                                    // Leitura sob demanda: JSON.parse(window.GiroLeitor.getFinancialBundleJson(0))
                                 """.trimIndent()
                                 viewModel.copyToClipboard(
-                                    label = "Giro Pró Nexus JS Bridge",
+                                    label = "Giro Leitor JS Bridge",
                                     content = snippet,
                                     feedback = "Snippet JS copiado! Cole no seu HTML."
                                 )

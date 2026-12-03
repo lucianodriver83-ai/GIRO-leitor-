@@ -67,12 +67,14 @@ object OverlayHudManager {
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
 
     fun buildRideSignature(ride: ParsedRide): String {
-        return "${ride.platform.name}|${ride.totalFare}|${ride.totalKm}|${ride.totalMinutes}|${ride.destinationAddress}"
+        val fareRounded = (ride.totalFare * 100.0).roundToInt() / 100.0
+        val kmRounded = (ride.totalKm * 10.0).roundToInt() / 10.0
+        return "${ride.platform.name}|$fareRounded|$kmRounded"
     }
 
     /**
      * Prevents AccessibilityService and ScreenCaptureService (if both are active)
-     * from recording duplicate rides or firing double notifications within 25 seconds.
+     * or lingering offer screens from recording duplicate rides or popping up repeatedly.
      */
     fun tryClaimOfferIfFresh(
         platform: RidePlatform,
@@ -81,7 +83,7 @@ object OverlayHudManager {
     ): Boolean {
         if (signature.isEmpty()) return true
         val prev = recentRecordedByPlatform[platform]
-        if (prev != null && prev.first == signature && (nowMillis - prev.second) < 25000L) {
+        if (prev != null && prev.first == signature && (nowMillis - prev.second) < 90_000L) {
             return false
         }
         recentRecordedByPlatform[platform] = signature to nowMillis
@@ -110,10 +112,19 @@ object OverlayHudManager {
 
         if (forceShow) {
             dismissedSignaturesByPlatform.remove(ride.platform)
+        } else {
+            // A genuinely new offer arrived on this platform; clear prior dismissed signature
+            val prevDismissed = dismissedSignaturesByPlatform[ride.platform]
+            if (prevDismissed != null && prevDismissed != signature) {
+                dismissedSignaturesByPlatform.remove(ride.platform)
+            }
         }
 
         val appContext = context.applicationContext
         mainHandler.post {
+            if (!forceShow && activeSlots[ride.platform]?.signature == signature) {
+                return@post
+            }
             val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
             windowManager = wm
 
@@ -544,7 +555,7 @@ object OverlayHudManager {
 
             val copyBtn = buildChipButton(context, "JSON", scale, clampedAlpha) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                clipboard?.setPrimaryClip(ClipData.newPlainText("Giro Pró Nexus JSON", RideShareFormatter.toJson(ride)))
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Giro Leitor JSON", RideShareFormatter.toJson(ride)))
                 Toast.makeText(context, "JSON copiado para seu app HTML!", Toast.LENGTH_SHORT).show()
                 hidePlatform(ride.platform, markDismissed = true)
             }
