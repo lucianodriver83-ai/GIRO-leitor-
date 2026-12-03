@@ -140,11 +140,21 @@ class ScreenCaptureService : Service() {
             context = this,
             isReadingActive = !paused,
             isScreenShareRunning = true,
-            targets = app?.rideRepository?.cachedTargets
+            targets = app?.rideRepository?.cachedTargets,
+            todayAcceptedGross = app?.rideRepository?.cachedTodayAcceptedGross
         )
 
         scanLoopJob?.cancel()
         scanLoopJob = serviceScope.launch {
+            app?.rideRepository?.refreshTodayAcceptedGross()
+            val refreshedTargets = app?.rideRepository?.getCurrentTargets()
+            OverlayHudManager.syncFloatingButtonFromState(
+                context = this@ScreenCaptureService,
+                isReadingActive = refreshedTargets?.isShiftPaused != true,
+                isScreenShareRunning = true,
+                targets = refreshedTargets,
+                todayAcceptedGross = app?.rideRepository?.cachedTodayAcceptedGross
+            )
             while (isActive) {
                 captureAndAnalyzeFrame(force = false)
                 delay(750L)

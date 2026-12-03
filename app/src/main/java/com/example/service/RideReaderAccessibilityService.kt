@@ -41,12 +41,14 @@ class RideReaderAccessibilityService : AccessibilityService() {
         app?.rideRepository?.setAccessibilityRunning(true)
         if (app != null) {
             serviceScope.launch {
+                app.rideRepository.refreshTodayAcceptedGross()
                 app.rideRepository.targetsFlow.collect { targets ->
                     OverlayHudManager.syncFloatingButtonFromState(
                         context = this@RideReaderAccessibilityService,
                         isReadingActive = !targets.isShiftPaused,
                         isScreenShareRunning = app.rideRepository.isScreenShareRunning.value,
-                        targets = targets
+                        targets = targets,
+                        todayAcceptedGross = app.rideRepository.cachedTodayAcceptedGross
                     )
                 }
             }
@@ -56,7 +58,8 @@ class RideReaderAccessibilityService : AccessibilityService() {
             context = this,
             isReadingActive = initialTargets?.isShiftPaused != true,
             isScreenShareRunning = app?.rideRepository?.isScreenShareRunning?.value == true,
-            targets = initialTargets
+            targets = initialTargets,
+            todayAcceptedGross = app?.rideRepository?.cachedTodayAcceptedGross
         )
     }
 
@@ -85,7 +88,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
         val packagesToRetry = HashSet<String>()
 
         for (root in candidateRoots) {
-            val windowPkg = root.packageName?.toString() ?: eventPkg
+            val windowPkg = root.packageName?.toString()?.takeIf { it.isNotBlank() } ?: eventPkg
             if (windowPkg.isBlank() || windowPkg == packageName) continue
             if (!targets.readAllApps && !isMonitoredDriverPackage(windowPkg)) continue
 
@@ -101,16 +104,19 @@ class RideReaderAccessibilityService : AccessibilityService() {
             val text = extractNodeText(root)
             if (text.length >= 8) {
                 windowPayloads.add(windowPkg to text)
+            } else if (isMonitoredDriverPackage(windowPkg)) {
+                packagesToRetry.add(windowPkg)
             }
         }
 
-        for (retryPkg in packagesToRetry) {
-            if (pendingRetryJobs[retryPkg]?.isActive == true) continue
+        fun scheduleTrailingRetry(retryPkg: String, delayMs: Long) {
+            if (pendingRetryJobs[retryPkg]?.isActive == true) return
             pendingRetryJobs[retryPkg] = serviceScope.launch {
-                delay(debounceMs + 40L)
+                delay(delayMs)
                 val freshTargets = app.rideRepository.getCurrentTargets()
+                if (freshTargets.isShiftPaused) return@launch
                 val delayedRoots = collectVisibleAppRoots(null)
-                    .filter { (it.packageName?.toString() ?: "") == retryPkg }
+                    .filter { (it.packageName?.toString()?.takeIf { p -> p.isNotBlank() } ?: retryPkg) == retryPkg }
                 val delayedPayloads = delayedRoots.mapNotNull { root ->
                     val text = extractNodeText(root)
                     if (text.length >= 8) retryPkg to text else null
@@ -122,11 +128,22 @@ class RideReaderAccessibilityService : AccessibilityService() {
             }
         }
 
+        for (retryPkg in packagesToRetry) {
+            scheduleTrailingRetry(retryPkg, debounceMs + 40L)
+        }
+
         if (windowPayloads.isEmpty()) return
 
         serviceScope.launch {
             val freshTargets = app.rideRepository.getCurrentTargets()
-            analyzeWindowPayloads(app, freshTargets, windowPayloads)
+            if (freshTargets.isShiftPaused) return@launch
+            val matchedAny = analyzeWindowPayloads(app, freshTargets, windowPayloads)
+            if (!matchedAny && eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                windowPayloads.map { it.first }
+                    .distinct()
+                    .filter { isMonitoredDriverPackage(it) }
+                    .forEach { pkg -> scheduleTrailingRetry(pkg, 380L) }
+            }
         }
     }
 
@@ -134,7 +151,8 @@ class RideReaderAccessibilityService : AccessibilityService() {
         app: RotaLucroApp,
         freshTargets: com.example.domain.DriverTargets,
         windowPayloads: List<Pair<String, String>>
-    ) {
+    ): Boolean {
+        var matchedAny = false
         for ((windowPkg, extractedText) in windowPayloads) {
             val parsed = RideOfferParser.parse(
                 rawText = extractedText,
@@ -143,6 +161,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
                 packageName = windowPkg
             ) ?: continue
 
+            matchedAny = true
             val signature = OverlayHudManager.buildRideSignature(parsed)
             if (OverlayHudManager.shouldSkipForDismissedOffer(parsed.platform, signature)) {
                 continue
@@ -168,6 +187,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
             }
             RideNotificationHelper.showRideAlertNotification(this@RideReaderAccessibilityService, saved)
         }
+        return matchedAny
     }
 
     override fun onInterrupt() {
@@ -199,11 +219,14 @@ class RideReaderAccessibilityService : AccessibilityService() {
             emptyList()
         }
 
+        val eventPkg = event?.packageName?.toString().orEmpty()
         for (window in windowList) {
             val root = window.root ?: continue
-            val pkg = root.packageName?.toString().orEmpty()
+            val pkg = root.packageName?.toString()?.takeIf { it.isNotBlank() } ?: eventPkg
+            if (pkg == packageName) continue
             val isRelevantWindow = window.type == AccessibilityWindowInfo.TYPE_APPLICATION ||
-                isMonitoredDriverPackage(pkg)
+                isMonitoredDriverPackage(pkg) ||
+                (window.type == AccessibilityWindowInfo.TYPE_SYSTEM && isMonitoredDriverPackage(eventPkg))
             if (!isRelevantWindow) continue
             if (root.windowId < 0 || seenWindowIds.add(root.windowId)) {
                 roots.add(root)
@@ -245,26 +268,30 @@ class RideReaderAccessibilityService : AccessibilityService() {
         while (queue.isNotEmpty() && builder.length < 6000) {
             val (node, depth) = queue.removeFirst()
             if (depth > 45) continue
-            if (depth > 0 && !node.isVisibleToUser) continue
 
-            val text = node.text?.toString()?.trim()
-            if (!text.isNullOrEmpty()) {
-                builder.append(text).append('\n')
-            }
-            val desc = node.contentDescription?.toString()?.trim()
-            if (!desc.isNullOrEmpty() && desc != text) {
-                builder.append(desc).append('\n')
-            }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                val stateDesc = node.stateDescription?.toString()?.trim()
-                if (!stateDesc.isNullOrEmpty() && stateDesc != text && stateDesc != desc) {
-                    builder.append(stateDesc).append('\n')
+            // Traverse container nodes even if a Compose/Flutter wrapper reports !isVisibleToUser,
+            // while filtering off-screen leaf text (e.g. scrolled RecyclerView rows).
+            val canReadNodeText = depth == 0 || node.isVisibleToUser
+            if (canReadNodeText) {
+                val text = node.text?.toString()?.trim()
+                if (!text.isNullOrEmpty()) {
+                    builder.append(text).append('\n')
                 }
-            }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                val hint = node.hintText?.toString()?.trim()
-                if (!hint.isNullOrEmpty() && hint != text && hint != desc) {
-                    builder.append(hint).append('\n')
+                val desc = node.contentDescription?.toString()?.trim()
+                if (!desc.isNullOrEmpty() && desc != text) {
+                    builder.append(desc).append('\n')
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    val stateDesc = node.stateDescription?.toString()?.trim()
+                    if (!stateDesc.isNullOrEmpty() && stateDesc != text && stateDesc != desc) {
+                        builder.append(stateDesc).append('\n')
+                    }
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    val hint = node.hintText?.toString()?.trim()
+                    if (!hint.isNullOrEmpty() && hint != text && hint != desc) {
+                        builder.append(hint).append('\n')
+                    }
                 }
             }
             val count = node.childCount

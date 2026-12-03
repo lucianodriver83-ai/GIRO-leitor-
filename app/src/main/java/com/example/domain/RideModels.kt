@@ -3,10 +3,10 @@ package com.example.domain
 import kotlinx.serialization.Serializable
 
 enum class RidePlatform(val displayName: String, val packageHints: List<String>) {
-    UBER("Uber", listOf("com.ubercab.driver", "com.ubercab")),
-    NINE_NINE("99", listOf("com.taxis99", "taxis99", "com.driver99", "app99", "99driver", "com.didiglobal.driver", "didi", "xiaojukeji")),
+    UBER("Uber", listOf("com.ubercab.driver", "com.ubercab", "ubercab")),
+    NINE_NINE("99", listOf("com.taxis99", "taxis99", "com.driver99", "app99", "99driver", "99motorista", "com.didiglobal.driver", "didi", "xiaojukeji")),
     INDRIVE("inDrive", listOf("sinet.startup.inDriver", "indrive")),
-    IFOOD("iFood", listOf("br.com.ifood.driver", "br.com.brainweb.ifood")),
+    IFOOD("iFood", listOf("br.com.ifood", "ifood")),
     LALAMOVE("Lalamove", listOf("hk.easyvan", "com.lalamove", "lalamove")),
     GENERIC("Outro App", emptyList());
 
@@ -22,9 +22,12 @@ enum class RidePlatform(val displayName: String, val packageHints: List<String>)
             }
             val lower = text.lowercase()
             return when {
-                "uber" in lower || "uberx" in lower || "comfort" in lower || "vip" in lower -> UBER
-                nineNineRegex.containsMatchIn(lower) -> NINE_NINE
-                "indrive" in lower || "ofereça" in lower -> INDRIVE
+                "uber" in lower || "uberx" in lower || "comfort" in lower || "vip" in lower ||
+                    "radar de viagens" in lower || "tocar para aceitar" in lower -> UBER
+                nineNineRegex.containsMatchIn(lower) || "99pop" in lower || "99negocia" in lower ||
+                    ("negocia" in lower && ("km" in lower || "aceitar" in lower)) -> NINE_NINE
+                "indrive" in lower || "ofereça" in lower || "sua tarifa" in lower ||
+                    "fazer oferta" in lower || "aceitar por" in lower -> INDRIVE
                 "ifood" in lower || ("entrega" in lower && "coleta" in lower) -> IFOOD
                 "lalamove" in lower -> LALAMOVE
                 else -> GENERIC

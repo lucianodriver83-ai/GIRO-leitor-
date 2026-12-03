@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -55,8 +57,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -111,6 +115,7 @@ fun ReaderScreen(
     }
 
     var showPasteSheet by remember { mutableStateOf(false) }
+    var showEditGoalDialog by remember { mutableStateOf(false) }
 
     val screenShareLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -197,7 +202,8 @@ fun ReaderScreen(
                     dailyGoalBrl = uiState.targets.dailyEarningsGoalBrl,
                     showDailyGoalBar = uiState.targets.showDailyGoalBar,
                     isShiftPaused = uiState.targets.isShiftPaused,
-                    onToggleShiftPause = { viewModel.setShiftPaused(!uiState.targets.isShiftPaused) }
+                    onToggleShiftPause = { viewModel.setShiftPaused(!uiState.targets.isShiftPaused) },
+                    onEditGoalClick = { showEditGoalDialog = true }
                 )
             }
 
@@ -562,6 +568,59 @@ fun ReaderScreen(
             )
         }
     }
+
+    if (showEditGoalDialog) {
+        var goalInput by remember(uiState.targets.dailyEarningsGoalBrl) {
+            mutableStateOf(uiState.targets.dailyEarningsGoalBrl.toInt().toString())
+        }
+        val parsedGoal = goalInput.trim().replace(",", ".").toDoubleOrNull()
+        AlertDialog(
+            onDismissRequest = { showEditGoalDialog = false },
+            title = { Text("Meta do Dia (R$)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Defina sua meta diária para acompanhar quanto falta na barra e no botão flutuante.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = goalInput,
+                        onValueChange = { goalInput = it },
+                        label = { Text("Valor da meta (R$)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quick_daily_goal_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = parsedGoal != null && parsedGoal >= 10.0,
+                    onClick = {
+                        val validGoal = (parsedGoal ?: uiState.targets.dailyEarningsGoalBrl).coerceAtLeast(10.0)
+                        viewModel.saveTargets(
+                            uiState.targets.copy(
+                                dailyEarningsGoalBrl = validGoal,
+                                showDailyGoalBar = true
+                            )
+                        )
+                        showEditGoalDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_quick_goal_button")
+                ) {
+                    Text("Salvar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditGoalDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -690,7 +749,8 @@ private fun DailyGoalAndBatteryCard(
     dailyGoalBrl: Double,
     showDailyGoalBar: Boolean,
     isShiftPaused: Boolean,
-    onToggleShiftPause: () -> Unit
+    onToggleShiftPause: () -> Unit,
+    onEditGoalClick: () -> Unit
 ) {
     Card(
         colors = CardDefaults.cardColors(
@@ -755,14 +815,24 @@ private fun DailyGoalAndBatteryCard(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                FilledTonalButton(
-                    onClick = onToggleShiftPause,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("shift_pause_toggle_button")
-                ) {
-                    Text(if (isShiftPaused) "Retomar" else "Pausar")
+                Spacer(modifier = Modifier.width(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = onEditGoalClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("edit_daily_goal_button")
+                    ) {
+                        Text("Meta")
+                    }
+                    FilledTonalButton(
+                        onClick = onToggleShiftPause,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("shift_pause_toggle_button")
+                    ) {
+                        Text(if (isShiftPaused) "Retomar" else "Pausar")
+                    }
                 }
             }
         }

@@ -49,21 +49,21 @@ jobs:
 
       - name: Preparar arquivo para download direto
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Giro-Leitor-v3.1.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Giro-Leitor-v3.2.apk
 
       - name: Enviar APK nos Artifacts do Actions
         uses: actions/upload-artifact@v4
         with:
           name: giro-leitor-apk
-          path: Giro-Leitor-v3.1.apk
+          path: Giro-Leitor-v3.2.apk
 
       - name: Publicar APK na aba Releases (download direto sem ZIP)
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v3.1-${{ github.run_number }}"
-          gh release create "$TAG" Giro-Leitor-v3.1.apk \
-            --title "Giro Leitor 3.1 (#${{ github.run_number }})" \
-            --notes "APK atualizado e mais leve do Giro Leitor 3.1 (Meta do Dia + Modo Economia de Bateria). Baixe o arquivo Giro-Leitor-v3.1.apk diretamente abaixo." \
+          TAG="v3.2-${{ github.run_number }}"
+          gh release create "$TAG" Giro-Leitor-v3.2.apk \
+            --title "Giro Leitor 3.2 (#${{ github.run_number }})" \
+            --notes "APK atualizado e mais leve do Giro Leitor 3.2 (Botão flutuante com saldo da Meta + Aceita no card + Economia de Bateria). Baixe o arquivo Giro-Leitor-v3.2.apk diretamente abaixo." \
             --latest

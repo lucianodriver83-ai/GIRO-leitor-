@@ -388,4 +388,56 @@ class RideOfferParserTest {
         assertEquals("Moema", parsed.originAddress)
         assertEquals("Vila Olímpia", parsed.destinationAddress)
     }
+
+    @Test
+    fun parsesStackedNeighborhoodsWalletTwoLinesOcrSpaceAndReadAllApps() {
+        // 1. Stacked Origin + Destination after metric lines (99Pop / inDrive layout)
+        val stacked99Negocia = """
+            Negocia
+            R $ 22,50
+            1,4 km (4 min)
+            6,8 km (16 min)
+            Pagamento no app
+            Jardim América
+            Centro
+            Aceitar
+        """.trimIndent()
+        val parsed99 = RideOfferParser.parse(stacked99Negocia, defaultTargets, ReadSource.SCREEN_SHARE)
+        assertNotNull(parsed99)
+        parsed99!!
+        assertEquals(RidePlatform.NINE_NINE, parsed99.platform)
+        assertEquals(22.50, parsed99.totalFare, 0.01)
+        assertEquals("Jardim América", parsed99.originAddress)
+        assertEquals("Centro", parsed99.destinationAddress)
+
+        // 2. Two-line wallet header ("Ganhos\nR$ 185,00") must NOT override ride fare
+        val twoLineWalletHeader = """
+            UberX
+            Ganhos
+            R$ 185,00
+            R$ 21,90
+            ★ 4,90
+            1,5 km (4 min)
+            Av. Paulista, 1000 - Bela Vista
+            7,5 km (16 min)
+            Rua Augusta, 400 - Consolação
+            Aceitar
+        """.trimIndent()
+        val parsedUber = RideOfferParser.parse(twoLineWalletHeader, defaultTargets, ReadSource.SCREEN_SHARE)
+        assertNotNull(parsedUber)
+        assertEquals(21.90, parsedUber!!.totalFare, 0.01)
+
+        // 3. Regional app (GENERIC platform) only read automatically when readAllApps = true
+        val regionalAppOffer = """
+            BoraJá
+            R$ 26,00
+            1,2 km (3 min)
+            Av. Brasil, 500
+            8,8 km (19 min)
+            Rua das Flores, 200
+            Aceitar
+        """.trimIndent()
+        assertNull(RideOfferParser.parse(regionalAppOffer, defaultTargets.copy(readAllApps = false), ReadSource.ACCESSIBILITY))
+        assertNotNull(RideOfferParser.parse(regionalAppOffer, defaultTargets.copy(readAllApps = true), ReadSource.ACCESSIBILITY))
+    }
 }

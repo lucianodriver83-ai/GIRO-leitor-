@@ -1112,7 +1112,20 @@ private fun FloatingCardLivePreview(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1.1f),
+                            color = Color(0xFF1E293B),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, Color(0xFF00E676))
+                        ) {
+                            Text(
+                                text = "Aceita ✓",
+                                color = Color(0xFF00E676),
+                                fontSize = (10.5f * scale).sp,
+                                modifier = Modifier.padding(vertical = 5.dp, horizontal = 6.dp)
+                            )
+                        }
+                        Surface(
+                            modifier = Modifier.weight(0.9f),
                             color = Color(0xFF1E293B),
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, Color(0xFF334155))
@@ -1125,7 +1138,7 @@ private fun FloatingCardLivePreview(
                             )
                         }
                         Surface(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(0.9f),
                             color = Color(0xFF1E293B),
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, Color(0xFF334155))

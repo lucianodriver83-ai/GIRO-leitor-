@@ -177,6 +177,31 @@ object RideAnalytics {
             .take(32)
     }
 
+    fun computeTodayAcceptedGross(
+        rides: List<ParsedRide>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Double {
+        val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val currentYear = nowCal.get(Calendar.YEAR)
+        val currentMonth = nowCal.get(Calendar.MONTH)
+        val currentDayOfYear = nowCal.get(Calendar.DAY_OF_YEAR)
+        val itemCal = Calendar.getInstance()
+        var total = 0.0
+        for (ride in rides) {
+            if (ride.decisionStatus != RideDecisionStatus.ACCEPTED &&
+                ride.decisionStatus != RideDecisionStatus.COMPLETED
+            ) continue
+            itemCal.timeInMillis = ride.timestampMillis
+            if (itemCal.get(Calendar.YEAR) == currentYear &&
+                itemCal.get(Calendar.MONTH) == currentMonth &&
+                itemCal.get(Calendar.DAY_OF_YEAR) == currentDayOfYear
+            ) {
+                total += ride.totalFare
+            }
+        }
+        return total
+    }
+
     fun computeCashflowSummary(
         rides: List<ParsedRide>,
         expenses: List<ExpenseEntry>,

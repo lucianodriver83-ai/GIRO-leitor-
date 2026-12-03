@@ -14,8 +14,8 @@ import kotlin.math.roundToInt
 
 object RideOfferParser {
 
-    // Matches: R$ 24,50 | R$24.50 | + R$ 4,00 | R$ 15 | OCR RS 24,50 (excludes rate strings like R$ 2,10/km or R$ 45/h)
-    private val currencyRegex = Regex("""(\+\s*)?(?:R\$|\bR[S\$])\s*(\d{1,4}(?:[.,]\d{1,2})?)(?!\s*/\s*(?:km|h|hora|min|m)\b)""", RegexOption.IGNORE_CASE)
+    // Matches: R$ 24,50 | R $ 24,50 | R$24.50 | + R$ 4,00 | R$ 15 | OCR RS 24,50 (excludes rate strings like R$ 2,10/km or R$ 45/h)
+    private val currencyRegex = Regex("""(\+\s*)?(?:R\s*[${'$'}S]|\bR[S\$])\s*(\d{1,4}(?:[.,]\d{1,2})?)(?!\s*/\s*(?:km|h|hora|min|m)\b)""", RegexOption.IGNORE_CASE)
 
     // Fallback currency without R$ if near ride context (manual paste / photo OCR only)
     private val standaloneDecimalBrlRegex = Regex("""\b(\d{1,3},\d{2})\b(?!\s*/\s*(?:km|h|hora|min|m)\b)""")
@@ -50,7 +50,7 @@ object RideOfferParser {
     )
 
     private val uiNoiseRegex = Regex(
-        """^(uber|uberx|uber comfort|uber black|uber bag|uber flash|uber promo|uber priority|uber vip|99pop|99moto|99plus|99negocia|99entrega|99comfort|99|indrive|ifood|ifood entrega|lalamove|aceitar|recusar|ofertar|ofereça|viagem|corrida|entrega|coleta|retirada|embarque|desembarque|até embarque|dinheiro|pagamento em dinheiro|dinheiro ou pix|dinheiro/pix|cartão|cartão de crédito|cartão ou pix|pix|maquininha|prioridade|prioritário|conforto|exclusiva|nova corrida|radar|turbo|promo|flash|bag|vip|online|offline|verificado|motorista verificado|passageiro verificado|viagem com parada|parada adicionada|alta demanda|tocar para aceitar)$""",
+        """^(uber|uberx|uber comfort|uber black|uber bag|uber flash|uber promo|uber priority|uber vip|99pop|99moto|99plus|99negocia|99entrega|99comfort|99|indrive|ifood|ifood entrega|lalamove|aceitar|recusar|ofertar|ofereça|viagem|corrida|entrega|coleta|retirada|embarque|desembarque|até embarque|dinheiro|pagamento em dinheiro|pagamento no app|pagamento|app|dinheiro ou pix|dinheiro/pix|cartão|cartão de crédito|cartão ou pix|crédito|débito|voucher|pix|maquininha|prioridade|prioritário|preferencial|conforto|econômico|economico|exclusiva|exclusivo|nova corrida|corrida rápida|radar|turbo|promo|flash|bag|vip|bônus|dinâmico|preço dinâmico|online|offline|verificado|motorista verificado|passageiro verificado|viagem com parada|viagem com 1 parada|com parada|parada adicionada|alta demanda|tocar para aceitar)$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -75,7 +75,7 @@ object RideOfferParser {
     )
 
     private val explicitOfferTriggerRegex = Regex(
-        """\b(aceitar(?:\s+(?:corrida|viagem|entrega|oferta|por))?|recusar|ofere[çc]a|ofertar|fazer\s+oferta|enviar\s+proposta|propor|negociar|confirmar|corresponder|pegar(?:\s+corrida)?|deslize|tocar\s+para\s+aceitar|radar\s+de\s+viagens|corrida\s+exclusiva|nova\s+corrida|chamado|solicita[çc][ãa]o|at[ée]\s+embarque|coleta)\b""",
+        """\b(aceitar(?:\s+(?:corrida|viagem|entrega|oferta|por))?|aceite|recusar|ofere[çc]a|ofertar|fazer\s+oferta|enviar\s+proposta|propor|negociar|confirmar|corresponder|selecionar|pegar(?:\s+(?:corrida|viagem))?|deslize(?:\s+para\s+aceitar)?|tocar\s+para\s+aceitar|radar\s+de\s+viagens|corrida\s+exclusiva|nova\s+corrida|oferta\s+de\s+corrida|chamado|solicita[çc][ãa]o|at[ée]\s+embarque|coleta)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -91,8 +91,26 @@ object RideOfferParser {
         val platform = RidePlatform.fromPackageOrText(packageName, cleaned)
 
         val lines = cleaned.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        val fareSourceText = lines
-            .filterNot { walletOrSummaryNoiseRegex.containsMatchIn(it) }
+        val standaloneWalletLabelRegex = Regex("""^(hoje|saldo|ganhos|meus ganhos|carteira|total do dia|faturado)\s*:?$""", RegexOption.IGNORE_CASE)
+        val filteredFareLines = mutableListOf<String>()
+        var skipNextWalletAmount = false
+        for (line in lines) {
+            if (standaloneWalletLabelRegex.matches(line)) {
+                skipNextWalletAmount = true
+                continue
+            }
+            if (walletOrSummaryNoiseRegex.containsMatchIn(line)) {
+                skipNextWalletAmount = false
+                continue
+            }
+            if (skipNextWalletAmount && currencyRegex.matches(line)) {
+                skipNextWalletAmount = false
+                continue
+            }
+            skipNextWalletAmount = false
+            filteredFareLines.add(line)
+        }
+        val fareSourceText = filteredFareLines
             .joinToString("\n")
             .ifBlank { cleaned }
 
@@ -103,7 +121,7 @@ object RideOfferParser {
 
         val isAutomaticSource = source == ReadSource.ACCESSIBILITY || source == ReadSource.SCREEN_SHARE
         if (isAutomaticSource) {
-            if (platform == RidePlatform.GENERIC) return null
+            if (platform == RidePlatform.GENERIC && !targets.readAllApps) return null
             if (selfAppNoiseRegex.containsMatchIn(cleaned)) return null
             if (completedOrSummaryNoiseRegex.containsMatchIn(cleaned)) return null
         }
@@ -228,7 +246,7 @@ object RideOfferParser {
                 return null
             }
             val hasOfferCardWithRouteOrStages = hasExplicitOfferAction &&
-                (originAddress.isNotBlank() || destinationAddress.isNotBlank() || distancesKm.size >= 2)
+                (originAddress.isNotBlank() || destinationAddress.isNotBlank() || distancesKm.size >= 2 || durationsMin.isNotEmpty())
             if (!hasBothAddresses && !hasOfferCardWithRouteOrStages) {
                 return null
             }
@@ -305,23 +323,27 @@ object RideOfferParser {
         var explicitDest = ""
         val addressCandidates = mutableListOf<String>()
         var prevWasMetricLine = false
+        var justCapturedOriginFromMetric = false
 
         for (line in lines) {
             val originMatch = explicitOriginRegex.matchEntire(line)
             if (originMatch != null) {
                 explicitOrigin = originMatch.groupValues[1].trim()
                 prevWasMetricLine = false
+                justCapturedOriginFromMetric = false
                 continue
             }
             val destMatch = explicitDestRegex.matchEntire(line)
             if (destMatch != null) {
                 explicitDest = destMatch.groupValues[1].trim()
                 prevWasMetricLine = false
+                justCapturedOriginFromMetric = false
                 continue
             }
 
             if (currencyRegex.containsMatchIn(line)) {
                 prevWasMetricLine = false
+                justCapturedOriginFromMetric = false
                 continue
             }
             // Skip pure distance/time lines like "1,4 km (4 min) até embarque"
@@ -330,6 +352,7 @@ object RideOfferParser {
                 !line.contains(" - ")
             if (isPureMetricLine) {
                 prevWasMetricLine = true
+                justCapturedOriginFromMetric = false
                 continue
             }
             // Skip pure rating lines like "4,92" or "★ 4.95"
@@ -347,19 +370,30 @@ object RideOfferParser {
                 completedOrSummaryNoiseRegex.containsMatchIn(line)
             ) {
                 prevWasMetricLine = false
+                justCapturedOriginFromMetric = false
                 continue
             }
 
             val hasLetters = line.any { it.isLetter() }
+            val isActionOnlyLine = explicitOfferTriggerRegex.matches(line)
+            val isStackedDestCandidate = justCapturedOriginFromMetric &&
+                addressCandidates.size == 1 &&
+                hasLetters &&
+                !isActionOnlyLine &&
+                !line.matches(Regex("""^[\d\s.,:%+-]+$"""))
             val looksLikeAddress = streetPrefixRegex.containsMatchIn(line) ||
                 line.contains(",") ||
                 line.contains(" - ") ||
-                (prevWasMetricLine && hasLetters && !explicitOfferTriggerRegex.matches(line))
+                (prevWasMetricLine && hasLetters && !isActionOnlyLine) ||
+                isStackedDestCandidate
             if (looksLikeAddress && hasLetters && line.length in 4..120) {
+                val capturedViaMetric = prevWasMetricLine && addressCandidates.isEmpty()
                 addressCandidates.add(line)
                 prevWasMetricLine = false
+                justCapturedOriginFromMetric = capturedViaMetric
             } else {
                 prevWasMetricLine = false
+                justCapturedOriginFromMetric = false
             }
         }
 

@@ -8,6 +8,7 @@ import com.example.data.preferences.DriverSettingsStore
 import com.example.domain.DriverTargets
 import com.example.domain.ExpenseEntry
 import com.example.domain.ParsedRide
+import com.example.domain.RideAnalytics
 import com.example.domain.RideDecisionStatus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,13 +26,19 @@ class RideRepository(
     var cachedTargets: DriverTargets = DriverTargets()
         private set
 
+    @Volatile
+    var cachedTodayAcceptedGross: Double = 0.0
+        private set
+
     val targetsFlow: Flow<DriverTargets> = settingsStore.targetsFlow.map { targets ->
         cachedTargets = targets
         targets
     }
 
     val recentRidesFlow: Flow<List<ParsedRide>> = dao.observeRecentScans().map { list ->
-        list.map { it.toDomain() }
+        val domainList = list.map { it.toDomain() }
+        cachedTodayAcceptedGross = RideAnalytics.computeTodayAcceptedGross(domainList)
+        domainList
     }
 
     val recentExpensesFlow: Flow<List<ExpenseEntry>> = expenseDao.observeRecentExpenses().map { list ->
@@ -51,6 +58,13 @@ class RideRepository(
         cachedTargets = it
     }
 
+    suspend fun refreshTodayAcceptedGross(): Double {
+        val list = dao.observeRecentScans().first().map { it.toDomain() }
+        return RideAnalytics.computeTodayAcceptedGross(list).also {
+            cachedTodayAcceptedGross = it
+        }
+    }
+
     suspend fun saveTargets(targets: DriverTargets) {
         cachedTargets = targets
         settingsStore.updateTargets(targets)
@@ -64,6 +78,7 @@ class RideRepository(
         val insertedId = dao.insertScan(RideScanEntity.fromDomain(ride))
         val saved = ride.copy(id = insertedId)
         _latestRide.value = saved
+        refreshTodayAcceptedGross()
         return saved
     }
 
@@ -73,6 +88,7 @@ class RideRepository(
         if (currentLatest != null && currentLatest.id == id) {
             _latestRide.value = currentLatest.copy(decisionStatus = status)
         }
+        refreshTodayAcceptedGross()
     }
 
     suspend fun deleteRide(id: Long) {
@@ -80,11 +96,13 @@ class RideRepository(
         if (_latestRide.value?.id == id) {
             _latestRide.value = null
         }
+        refreshTodayAcceptedGross()
     }
 
     suspend fun clearHistory() {
         dao.clearAll()
         _latestRide.value = null
+        cachedTodayAcceptedGross = 0.0
     }
 
     suspend fun recordExpense(entry: ExpenseEntry): Long {

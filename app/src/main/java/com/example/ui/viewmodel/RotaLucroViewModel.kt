@@ -228,6 +228,23 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         refreshPermissions()
+        viewModelScope.launch {
+            dataTuple.collect { data ->
+                val targets = data.first
+                val todayGross = data.fifth.cashflow.todayAcceptedGross
+                val ctx = getApplication<Application>()
+                val accOn = RideReaderAccessibilityService.isEnabledInSettings(ctx)
+                val screenShareOn = repository.isScreenShareRunning.value
+                val readingActive = !targets.isShiftPaused && (accOn || repository.isAccessibilityRunning.value || screenShareOn)
+                OverlayHudManager.syncFloatingButtonFromState(
+                    context = ctx,
+                    isReadingActive = readingActive,
+                    isScreenShareRunning = screenShareOn,
+                    targets = targets,
+                    todayAcceptedGross = todayGross
+                )
+            }
+        }
     }
 
     fun refreshPermissions() {
@@ -244,7 +261,8 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             context = ctx,
             isReadingActive = readingActive,
             isScreenShareRunning = screenShareOn,
-            targets = cached
+            targets = cached,
+            todayAcceptedGross = repository.cachedTodayAcceptedGross
         )
     }
 
@@ -350,7 +368,8 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
                 context = getApplication(),
                 isReadingActive = readingActive,
                 isScreenShareRunning = repository.isScreenShareRunning.value,
-                targets = newTargets
+                targets = newTargets,
+                todayAcceptedGross = repository.cachedTodayAcceptedGross
             )
             _messages.emit("Metas e card salvos!")
         }
@@ -373,7 +392,8 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
                 context = ctx,
                 isReadingActive = readingActive,
                 isScreenShareRunning = repository.isScreenShareRunning.value && !paused,
-                targets = updated
+                targets = updated,
+                todayAcceptedGross = repository.cachedTodayAcceptedGross
             )
             _messages.emit(
                 if (paused) {

@@ -223,6 +223,35 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("settings_list")
             .performScrollToNode(hasTestTag("daily_goal_input"))
         composeTestRule.onNodeWithTag("daily_goal_input").performScrollTo().assertIsDisplayed()
+
+        // Check quick Meta edit button on ReaderScreen
+        composeTestRule.onNodeWithTag("nav_reader_tab").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reader_list")
+            .performScrollToNode(hasTestTag("edit_daily_goal_button"))
+        composeTestRule.onNodeWithTag("edit_daily_goal_button").assertIsDisplayed()
+
+        // Check floating pill remaining goal formatting
+        assertEquals(
+            "● GIRO • Falta R$ 150",
+            com.example.service.OverlayHudManager.buildFloatingPillText(
+                isReadingActive = true,
+                isShiftPaused = false,
+                showDailyGoal = true,
+                dailyGoalBrl = 250.0,
+                todayAcceptedGross = 100.0
+            )
+        )
+        assertEquals(
+            "⏸ PAUSA • Meta ✓",
+            com.example.service.OverlayHudManager.buildFloatingPillText(
+                isReadingActive = false,
+                isShiftPaused = true,
+                showDailyGoal = true,
+                dailyGoalBrl = 250.0,
+                todayAcceptedGross = 260.0
+            )
+        )
     }
 }
 

@@ -29,6 +29,7 @@ import com.example.domain.OverlayPosition
 import com.example.domain.ParsedRide
 import com.example.domain.RatingStatus
 import com.example.domain.RideAnalytics
+import com.example.domain.RideDecisionStatus
 import com.example.domain.RideOfferParser
 import com.example.domain.RidePlatform
 import com.example.domain.RideShareFormatter
@@ -37,6 +38,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -71,6 +73,9 @@ object OverlayHudManager {
     private var floatingReadingActive: Boolean = false
     private var floatingScreenShareRunning: Boolean = false
     private var floatingShiftPaused: Boolean = false
+    private var floatingTodayAcceptedGross: Double = 0.0
+    private var floatingDailyGoalBrl: Double = 250.0
+    private var floatingShowDailyGoal: Boolean = true
 
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
 
@@ -198,22 +203,39 @@ object OverlayHudManager {
         context: Context,
         isReadingActive: Boolean,
         isScreenShareRunning: Boolean,
-        targets: DriverTargets? = null
+        targets: DriverTargets? = null,
+        todayAcceptedGross: Double? = null
     ) {
-        val paused = targets?.isShiftPaused == true
-        val shouldShow = (targets?.showFloatingButton ?: true) && canDrawOverlays(context)
+        val repo = (context.applicationContext as? RotaLucroApp)?.rideRepository
+        val resolvedTargets = targets ?: repo?.cachedTargets
+        val paused = resolvedTargets?.isShiftPaused == true
+        val showGoal = resolvedTargets?.showDailyGoalBar ?: floatingShowDailyGoal
+        val goalBrl = resolvedTargets?.dailyEarningsGoalBrl ?: floatingDailyGoalBrl
+        val earnedToday = todayAcceptedGross ?: repo?.cachedTodayAcceptedGross ?: floatingTodayAcceptedGross
+        val shouldShow = (resolvedTargets?.showFloatingButton ?: true) && canDrawOverlays(context)
         if (!shouldShow) {
             hideFloatingButton()
             return
         }
-        showFloatingButton(context, isReadingActive, isScreenShareRunning, paused)
+        showFloatingButton(
+            context = context,
+            isReadingActive = isReadingActive,
+            isScreenShareRunning = isScreenShareRunning,
+            isShiftPaused = paused,
+            showDailyGoal = showGoal,
+            dailyGoalBrl = goalBrl,
+            todayAcceptedGross = earnedToday
+        )
     }
 
     fun showFloatingButton(
         context: Context,
         isReadingActive: Boolean,
         isScreenShareRunning: Boolean,
-        isShiftPaused: Boolean = false
+        isShiftPaused: Boolean = false,
+        showDailyGoal: Boolean = floatingShowDailyGoal,
+        dailyGoalBrl: Double = floatingDailyGoalBrl,
+        todayAcceptedGross: Double = floatingTodayAcceptedGross
     ) {
         if (!canDrawOverlays(context)) return
         val appContext = context.applicationContext
@@ -221,13 +243,24 @@ object OverlayHudManager {
             floatingReadingActive = isReadingActive
             floatingScreenShareRunning = isScreenShareRunning
             floatingShiftPaused = isShiftPaused
+            floatingShowDailyGoal = showDailyGoal
+            floatingDailyGoalBrl = dailyGoalBrl
+            floatingTodayAcceptedGross = todayAcceptedGross
             val wm = (windowManager ?: appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
                 ?: return@post
             windowManager = wm
 
             val existing = floatingBtnView
             if (existing != null && existing.isAttachedToWindow) {
-                styleFloatingPill(appContext, existing, isReadingActive, isShiftPaused)
+                styleFloatingPill(
+                    context = appContext,
+                    pill = existing,
+                    isReadingActive = isReadingActive,
+                    isShiftPaused = isShiftPaused,
+                    showDailyGoal = showDailyGoal,
+                    dailyGoalBrl = dailyGoalBrl,
+                    todayAcceptedGross = todayAcceptedGross
+                )
                 return@post
             } else if (existing != null) {
                 floatingBtnView = null
@@ -247,6 +280,11 @@ object OverlayHudManager {
                 WindowManager.LayoutParams.TYPE_PHONE
             }
 
+            val defaultStartX = if (showDailyGoal && dailyGoalBrl > 0.0) {
+                (screenWidth - dp(appContext, 190)).coerceAtLeast(dp(appContext, 12))
+            } else {
+                (screenWidth - dp(appContext, 102)).coerceAtLeast(dp(appContext, 12))
+            }
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -257,7 +295,7 @@ object OverlayHudManager {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = (floatingBtnX ?: (screenWidth - dp(appContext, 102))).coerceIn(0, (screenWidth - dp(appContext, 80)).coerceAtLeast(0))
+                x = (floatingBtnX ?: defaultStartX).coerceIn(0, (screenWidth - dp(appContext, 120)).coerceAtLeast(0))
                 y = (floatingBtnY ?: dp(appContext, 120)).coerceIn(dp(appContext, 28), (screenHeight - dp(appContext, 72)).coerceAtLeast(dp(appContext, 28)))
             }
 
@@ -267,7 +305,15 @@ object OverlayHudManager {
                 setPadding(dp(appContext, 12), dp(appContext, 8), dp(appContext, 12), dp(appContext, 8))
                 elevation = dp(appContext, 6).toFloat()
             }
-            styleFloatingPill(appContext, pill, isReadingActive, isShiftPaused)
+            styleFloatingPill(
+                context = appContext,
+                pill = pill,
+                isReadingActive = isReadingActive,
+                isShiftPaused = isShiftPaused,
+                showDailyGoal = showDailyGoal,
+                dailyGoalBrl = dailyGoalBrl,
+                todayAcceptedGross = todayAcceptedGross
+            )
 
             val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop
             var initialX = 0
@@ -387,22 +433,56 @@ object OverlayHudManager {
         }
     }
 
-    private fun styleFloatingPill(
-        context: Context,
-        pill: TextView,
+    fun buildFloatingPillText(
         isReadingActive: Boolean,
-        isShiftPaused: Boolean = false
-    ) {
-        val accentHex = when {
-            isShiftPaused -> Color.parseColor("#FFD600")
-            isReadingActive -> Color.parseColor("#00E676")
-            else -> Color.parseColor("#FFD600")
-        }
-        pill.text = when {
+        isShiftPaused: Boolean,
+        showDailyGoal: Boolean,
+        dailyGoalBrl: Double,
+        todayAcceptedGross: Double
+    ): String {
+        val statusPrefix = when {
             isShiftPaused -> "⏸ PAUSA"
             isReadingActive -> "● GIRO"
             else -> "● ATIVAR"
         }
+        if (!showDailyGoal || dailyGoalBrl <= 0.0) return statusPrefix
+        val remaining = (dailyGoalBrl - todayAcceptedGross).coerceAtLeast(0.0)
+        val goalSuffix = if (remaining <= 0.0) {
+            "Meta ✓"
+        } else {
+            val formatted = if ((remaining * 100.0).roundToInt() % 100 == 0) {
+                "R$ ${remaining.roundToInt()}"
+            } else {
+                String.format(Locale("pt", "BR"), "R$ %.2f", remaining)
+            }
+            "Falta $formatted"
+        }
+        return "$statusPrefix • $goalSuffix"
+    }
+
+    private fun styleFloatingPill(
+        context: Context,
+        pill: TextView,
+        isReadingActive: Boolean,
+        isShiftPaused: Boolean = false,
+        showDailyGoal: Boolean = true,
+        dailyGoalBrl: Double = 250.0,
+        todayAcceptedGross: Double = 0.0
+    ) {
+        val goalHit = showDailyGoal && dailyGoalBrl > 0.0 && todayAcceptedGross >= dailyGoalBrl
+        val accentHex = when {
+            isShiftPaused -> Color.parseColor("#FFD600")
+            goalHit -> Color.parseColor("#00E676")
+            isReadingActive -> Color.parseColor("#00E676")
+            else -> Color.parseColor("#FFD600")
+        }
+        pill.text = buildFloatingPillText(
+            isReadingActive = isReadingActive,
+            isShiftPaused = isShiftPaused,
+            showDailyGoal = showDailyGoal,
+            dailyGoalBrl = dailyGoalBrl,
+            todayAcceptedGross = todayAcceptedGross
+        )
         pill.setTextColor(accentHex)
         pill.background = GradientDrawable().apply {
             setColor(Color.argb(232, 15, 23, 42))
@@ -779,6 +859,52 @@ object OverlayHudManager {
                 setPadding(0, dp(context, (8 * scale).roundToInt()), 0, 0)
             }
 
+            val acceptBtn = buildChipButton(
+                context = context,
+                label = "Aceita ✓",
+                scale = scale,
+                bgAlpha = clampedAlpha,
+                textColor = Color.parseColor("#00E676"),
+                borderColor = Color.parseColor("#00E676")
+            ) {
+                ioScope.launch {
+                    val repo = (context.applicationContext as? RotaLucroApp)?.rideRepository
+                    if (repo != null) {
+                        if (ride.id > 0L) {
+                            repo.updateRideDecision(ride.id, RideDecisionStatus.ACCEPTED)
+                        } else {
+                            repo.recordRide(ride.copy(decisionStatus = RideDecisionStatus.ACCEPTED))
+                        }
+                        val updatedEarned = repo.cachedTodayAcceptedGross
+                        val latestTargets = repo.cachedTargets
+                        val remaining = (latestTargets.dailyEarningsGoalBrl - updatedEarned).coerceAtLeast(0.0)
+                        val activeNow = !latestTargets.isShiftPaused && (
+                            repo.isAccessibilityRunning.value ||
+                                RideReaderAccessibilityService.isEnabledInSettings(context) ||
+                                repo.isScreenShareRunning.value
+                            )
+                        syncFloatingButtonFromState(
+                            context = context,
+                            isReadingActive = activeNow,
+                            isScreenShareRunning = repo.isScreenShareRunning.value,
+                            targets = latestTargets,
+                            todayAcceptedGross = updatedEarned
+                        )
+                        mainHandler.post {
+                            val msg = if (latestTargets.showDailyGoalBar && remaining <= 0.0) {
+                                "Aceita! Meta do dia batida!"
+                            } else if (latestTargets.showDailyGoalBar) {
+                                "Aceita! Faltam ${RideShareFormatter.formatBrl(remaining)} da meta"
+                            } else {
+                                "Corrida marcada como Aceita!"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                hidePlatform(ride.platform, markDismissed = true)
+            }
+
             val copyBtn = buildChipButton(context, "JSON", scale, clampedAlpha) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 clipboard?.setPrimaryClip(ClipData.newPlainText("Giro Leitor JSON", RideShareFormatter.toJson(ride)))
@@ -799,14 +925,21 @@ object OverlayHudManager {
             }
 
             actionsRow.addView(
-                copyBtn,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                acceptBtn,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f).apply {
                     marginEnd = dp(context, 4)
                 }
             )
             actionsRow.addView(
+                copyBtn,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f).apply {
+                    marginStart = dp(context, 2)
+                    marginEnd = dp(context, 2)
+                }
+            )
+            actionsRow.addView(
                 shareBtn,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f).apply {
                     marginStart = dp(context, 4)
                 }
             )
@@ -856,20 +989,25 @@ object OverlayHudManager {
         label: String,
         scale: Float,
         bgAlpha: Float,
+        textColor: Int = Color.parseColor("#F1F5F9"),
+        borderColor: Int = Color.rgb(71, 85, 105),
         onClick: () -> Unit
     ): TextView {
         val chipAlpha = (bgAlpha.coerceIn(0.35f, 1.0f) * 255).roundToInt()
         return TextView(context).apply {
             text = label
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#F1F5F9"))
+            setTextColor(textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * scale)
             setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
             background = GradientDrawable().apply {
                 setColor(Color.argb(chipAlpha, 30, 41, 59))
                 cornerRadius = dp(context, 10).toFloat()
-                setStroke(dp(context, 1), Color.argb(chipAlpha, 71, 85, 105))
+                setStroke(
+                    dp(context, 1),
+                    Color.argb(chipAlpha, Color.red(borderColor), Color.green(borderColor), Color.blue(borderColor))
+                )
             }
             setOnClickListener { onClick() }
         }
