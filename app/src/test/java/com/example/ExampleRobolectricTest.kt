@@ -190,4 +190,39 @@ class ExampleRobolectricTest {
             com.example.service.OverlayHudManager.tryClaimOfferIfFresh(offerA.platform, sigFlicker, nowMillis = t0 + 95_000L)
         )
     }
+
+    @Test
+    fun `toggles battery saver pause and shows daily goal bar`() {
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("reader_list")
+            .performScrollToNode(hasTestTag("daily_goal_battery_card"))
+        composeTestRule.onNodeWithTag("daily_goal_battery_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("shift_pause_toggle_button").performClick()
+
+        composeTestRule.waitUntil(timeoutMillis = 5000L) {
+            runCatching {
+                composeTestRule.onNodeWithText("Retomar").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule.onNodeWithText("⏸ MODO ECONOMIA").assertIsDisplayed()
+
+        // Resume reading
+        composeTestRule.onNodeWithTag("shift_pause_toggle_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5000L) {
+            runCatching {
+                composeTestRule.onNodeWithText("Pausar").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        // Check daily goal input in Settings
+        composeTestRule.onNodeWithTag("nav_settings_tab").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("daily_goal_input"))
+        composeTestRule.onNodeWithTag("daily_goal_input").performScrollTo().assertIsDisplayed()
+    }
 }
+

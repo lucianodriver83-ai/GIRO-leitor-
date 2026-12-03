@@ -21,6 +21,20 @@ android {
     versionName = "3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val requestedAbis = (project.findProperty("giroMobileAbis") as? String)
+      ?.split(',')
+      ?.map { it.trim() }
+      ?.filter { it.isNotEmpty() }
+    if (!requestedAbis.isNullOrEmpty()) {
+      ndk {
+        abiFilters.addAll(requestedAbis)
+      }
+    }
+  }
+
+  androidResources {
+    localeFilters += listOf("pt", "en")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

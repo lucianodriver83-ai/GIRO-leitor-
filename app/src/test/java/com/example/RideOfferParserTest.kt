@@ -325,4 +325,67 @@ class RideOfferParserTest {
         """.trimIndent()
         assertNull(RideOfferParser.parse(withoutActionButton, defaultTargets, ReadSource.SCREEN_SHARE))
     }
+
+    @Test
+    fun parsesSplitCurrencyNodesAndStandalone99AndOcrDroppedCurrency() {
+        val splitAccessibilityNodes = """
+            99
+            Você está online
+            R$
+            25,80
+            1,4 km
+            4 min
+            Av. Paulista, 1000
+            8,6 km
+            18 min
+            Rua Augusta, 400
+            Confirmar
+        """.trimIndent()
+        val parsedAcc = RideOfferParser.parse(splitAccessibilityNodes, defaultTargets, ReadSource.ACCESSIBILITY)
+        assertNotNull(parsedAcc)
+        assertEquals(RidePlatform.NINE_NINE, parsedAcc!!.platform)
+        assertEquals(25.80, parsedAcc.totalFare, 0.01)
+
+        // OCR dropped "R$" next to bright card, but Aceitar + address + km are present
+        val ocrDroppedSymbol = """
+            UberX
+            27,50
+            ★ 4,90
+            1,5 km (4 min)
+            Av. Brasil, 200
+            8,5 km (16 min)
+            Rua Pinheiros, 500
+            Aceitar
+        """.trimIndent()
+        val parsedOcr = RideOfferParser.parse(ocrDroppedSymbol, defaultTargets, ReadSource.SCREEN_SHARE)
+        assertNotNull(parsedOcr)
+        assertEquals(27.50, parsedOcr!!.totalFare, 0.01)
+    }
+
+    @Test
+    fun parsesGanhoEstimadoAndPaymentBadgeBetweenDistanceAndNeighborhood() {
+        val sample = """
+            Ganho estimado: R$ 24,90
+            ★ 4,94
+            1,2 km (3 min)
+            Pagamento em dinheiro
+            Moema
+            7,8 km (17 min)
+            Vila Olímpia
+            Fazer oferta
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            rawText = sample,
+            targets = defaultTargets,
+            source = ReadSource.ACCESSIBILITY,
+            packageName = "com.app99.driver"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.NINE_NINE, parsed.platform)
+        assertEquals(24.90, parsed.totalFare, 0.01)
+        assertEquals("Moema", parsed.originAddress)
+        assertEquals("Vila Olímpia", parsed.destinationAddress)
+    }
 }

@@ -103,7 +103,7 @@ fun PlatformComparisonChartCard(
                 val accent = platformAccentColor(stat.platform)
                 val hourRatio = (stat.avgRsPerHour / maxHour).toFloat().coerceIn(0.08f, 1f)
                 val kmRatio = (stat.avgRsPerKm / maxKm).toFloat().coerceIn(0.08f, 1f)
-                val peakLabel = stat.bestHourOfDay?.let { String.format(" • Pico %02dh", it) } ?: ""
+                val peakLabel = stat.bestHourOfDay?.let { String.format(java.util.Locale.US, " • Pico %02dh", it) } ?: ""
 
                 Column(
                     modifier = Modifier
@@ -238,7 +238,7 @@ fun RegionEarningsChartCard(
                 regionStats.take(6).forEachIndexed { index, stat ->
                     val ratio = (stat.avgRsPerHour / maxHour).toFloat().coerceIn(0.10f, 1f)
                     val barColor = if (index == 0 || ratio >= 0.85f) primaryColor else secondaryColor
-                    val peakText = stat.bestHourOfDay?.let { String.format(" • %02dh", it) } ?: ""
+                    val peakText = stat.bestHourOfDay?.let { String.format(java.util.Locale.US, " • %02dh", it) } ?: ""
 
                     Column(
                         modifier = Modifier
@@ -339,7 +339,7 @@ fun HourlyEarningsChartCard(
                         border = BorderStroke(1.dp, Color(0xFF00E676))
                     ) {
                         Text(
-                            text = String.format("Pico %02dh • %s/h", bestStat.hourOfDay, RideShareFormatter.formatBrl(bestStat.avgRsPerHour)),
+                            text = String.format(java.util.Locale.US, "Pico %02dh • %s/h", bestStat.hourOfDay, RideShareFormatter.formatBrl(bestStat.avgRsPerHour)),
                             style = MaterialTheme.typography.labelMedium,
                             color = Color(0xFF00E676),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)

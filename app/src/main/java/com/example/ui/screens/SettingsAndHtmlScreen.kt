@@ -114,6 +114,8 @@ fun SettingsAndHtmlScreen(
     var showDistanceTime by remember { mutableStateOf(targets.showOverlayDistanceTime) }
     var showActions by remember { mutableStateOf(targets.showOverlayActions) }
     var showFloatingButton by remember { mutableStateOf(targets.showFloatingButton) }
+    var dailyGoalText by remember { mutableStateOf(targets.dailyEarningsGoalBrl.toString()) }
+    var showDailyGoalBar by remember { mutableStateOf(targets.showDailyGoalBar) }
 
     LaunchedEffect(targets) {
         minKmText = targets.minRsPerKm.toString()
@@ -147,6 +149,8 @@ fun SettingsAndHtmlScreen(
         showDistanceTime = targets.showOverlayDistanceTime
         showActions = targets.showOverlayActions
         showFloatingButton = targets.showFloatingButton
+        dailyGoalText = targets.dailyEarningsGoalBrl.toString()
+        showDailyGoalBar = targets.showDailyGoalBar
     }
 
     fun buildCurrentTargets(): DriverTargets {
@@ -183,7 +187,10 @@ fun SettingsAndHtmlScreen(
             showOverlayNetProfit = showNetProfit,
             showOverlayDistanceTime = showDistanceTime,
             showOverlayActions = showActions,
-            showFloatingButton = showFloatingButton
+            showFloatingButton = showFloatingButton,
+            dailyEarningsGoalBrl = parsePositive(dailyGoalText, targets.dailyEarningsGoalBrl).coerceAtLeast(10.0),
+            showDailyGoalBar = showDailyGoalBar,
+            isShiftPaused = targets.isShiftPaused
         )
     }
 
@@ -686,6 +693,24 @@ fun SettingsAndHtmlScreen(
                             subtitle = "Inclui iFood, Lalamove e apps regionais",
                             checked = readAllApps,
                             onCheckedChange = { readAllApps = it }
+                        )
+
+                        OutlinedTextField(
+                            value = dailyGoalText,
+                            onValueChange = { dailyGoalText = it },
+                            label = { Text("Meta diária ao vivo (R$)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("daily_goal_input")
+                        )
+
+                        ToggleRow(
+                            title = "Mostrar barra Meta do Dia",
+                            subtitle = "Exibe quanto falta para bater sua meta no Leitor e no Histórico",
+                            checked = showDailyGoalBar,
+                            onCheckedChange = { showDailyGoalBar = it }
                         )
 
                         Button(

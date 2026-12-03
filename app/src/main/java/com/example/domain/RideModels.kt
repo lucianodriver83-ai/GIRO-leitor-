@@ -4,14 +4,15 @@ import kotlinx.serialization.Serializable
 
 enum class RidePlatform(val displayName: String, val packageHints: List<String>) {
     UBER("Uber", listOf("com.ubercab.driver", "com.ubercab")),
-    NINE_NINE("99", listOf("com.taxis99", "com.driver99", "com.didiglobal.driver", "didi", "xiaojukeji")),
-    INDRIVE("inDrive", listOf("sinet.startup.inDriver")),
+    NINE_NINE("99", listOf("com.taxis99", "taxis99", "com.driver99", "app99", "99driver", "com.didiglobal.driver", "didi", "xiaojukeji")),
+    INDRIVE("inDrive", listOf("sinet.startup.inDriver", "indrive")),
     IFOOD("iFood", listOf("br.com.ifood.driver", "br.com.brainweb.ifood")),
-    LALAMOVE("Lalamove", listOf("hk.easyvan", "com.lalamove")),
+    LALAMOVE("Lalamove", listOf("hk.easyvan", "com.lalamove", "lalamove")),
     GENERIC("Outro App", emptyList());
 
     companion object {
         val coreRideSharePlatforms = setOf(UBER, NINE_NINE, INDRIVE)
+        private val nineNineRegex = Regex("""\b99(?:pop|moto|plus|negocia|entrega|comfort|taxi)?\b""")
 
         fun fromPackageOrText(packageName: String?, text: String): RidePlatform {
             if (!packageName.isNullOrBlank()) {
@@ -22,7 +23,7 @@ enum class RidePlatform(val displayName: String, val packageHints: List<String>)
             val lower = text.lowercase()
             return when {
                 "uber" in lower || "uberx" in lower || "comfort" in lower || "vip" in lower -> UBER
-                "99pop" in lower || "99moto" in lower || "99plus" in lower || "99 " in lower -> NINE_NINE
+                nineNineRegex.containsMatchIn(lower) -> NINE_NINE
                 "indrive" in lower || "ofereça" in lower -> INDRIVE
                 "ifood" in lower || ("entrega" in lower && "coleta" in lower) -> IFOOD
                 "lalamove" in lower -> LALAMOVE
@@ -114,7 +115,10 @@ data class DriverTargets(
     val showOverlayNetProfit: Boolean = true,
     val showOverlayDistanceTime: Boolean = true,
     val showOverlayActions: Boolean = false,
-    val showFloatingButton: Boolean = true
+    val showFloatingButton: Boolean = true,
+    val dailyEarningsGoalBrl: Double = 250.0,
+    val showDailyGoalBar: Boolean = true,
+    val isShiftPaused: Boolean = false
 ) {
     val fuelCostPerKm: Double
         get() = if (kmPerLiter > 0.0) (fuelPricePerLiter.coerceAtLeast(0.0) / kmPerLiter) else 0.0
@@ -183,7 +187,7 @@ data class HourlyEarningsStat(
     val topPlatformAvgRsPerHour: Double
 ) {
     val hourWindowLabel: String
-        get() = String.format("%02dh–%02dh", hourOfDay, (hourOfDay + 1) % 24)
+        get() = String.format(java.util.Locale.US, "%02dh–%02dh", hourOfDay, (hourOfDay + 1) % 24)
 }
 
 data class PlatformComparisonStat(

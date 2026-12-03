@@ -32,11 +32,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AssistChip
@@ -80,6 +82,7 @@ import com.example.R
 import com.example.domain.RideDecisionStatus
 import com.example.domain.RideShareFormatter
 import com.example.service.ScreenCaptureService
+import com.example.ui.components.DailyGoalProgressStrip
 import com.example.ui.components.EngineToggleCard
 import com.example.ui.components.LatestRideTelemetryCard
 import com.example.ui.viewmodel.ReaderUiState
@@ -149,7 +152,9 @@ fun ReaderScreen(
             context.startService(ScreenCaptureService.createStopIntent(context))
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !com.example.service.RideNotificationHelper.areNotificationsAllowed(context)
+        ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -172,7 +177,8 @@ fun ReaderScreen(
             // Hero Cockpit Banner
             item {
                 HeroCockpitBanner(
-                    isReadingActive = uiState.isAccessibilityConnected || uiState.isScreenShareRunning,
+                    isReadingActive = !uiState.targets.isShiftPaused && (uiState.isAccessibilityConnected || uiState.isScreenShareRunning),
+                    isShiftPaused = uiState.targets.isShiftPaused,
                     hasHtmlApp = uiState.targets.htmlAppUrl.isNotBlank(),
                     onOpenHtmlApp = {
                         if (uiState.targets.htmlAppUrl.isNotBlank()) {
@@ -181,6 +187,17 @@ fun ReaderScreen(
                             onOpenSettingsTab()
                         }
                     }
+                )
+            }
+
+            // Live Daily Goal + Battery Saver Pause Strip
+            item {
+                DailyGoalAndBatteryCard(
+                    earnedToday = uiState.cashflowSummary.todayAcceptedGross,
+                    dailyGoalBrl = uiState.targets.dailyEarningsGoalBrl,
+                    showDailyGoalBar = uiState.targets.showDailyGoalBar,
+                    isShiftPaused = uiState.targets.isShiftPaused,
+                    onToggleShiftPause = { viewModel.setShiftPaused(!uiState.targets.isShiftPaused) }
                 )
             }
 
@@ -225,13 +242,7 @@ fun ReaderScreen(
                                     Text("Info do App (⋮)")
                                 }
                                 Button(
-                                    onClick = {
-                                        val intent = Intent(
-                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                            Uri.parse("package:${context.packageName}")
-                                        )
-                                        context.startActivity(intent)
-                                    },
+                                    onClick = { openOverlaySettings(context) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .minimumInteractiveComponentSize()
@@ -286,9 +297,7 @@ fun ReaderScreen(
                                     Text("Info do App (⋮)")
                                 }
                                 Button(
-                                    onClick = {
-                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                    },
+                                    onClick = { openAccessibilitySettings(context) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .minimumInteractiveComponentSize()
@@ -460,9 +469,7 @@ fun ReaderScreen(
                     active = uiState.isAccessibilityEnabled,
                     icon = Icons.Filled.AccessibilityNew,
                     testTag = "toggle_accessibility_card",
-                    onClick = {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }
+                    onClick = { openAccessibilitySettings(context) }
                 )
             }
 
@@ -498,11 +505,7 @@ fun ReaderScreen(
                         if (uiState.isOverlayGranted) {
                             viewModel.testOverlayPreview()
                         } else {
-                            val intent = Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                            context.startActivity(intent)
+                            openOverlaySettings(context)
                         }
                     }
                 )
@@ -564,6 +567,7 @@ fun ReaderScreen(
 @Composable
 private fun HeroCockpitBanner(
     isReadingActive: Boolean,
+    isShiftPaused: Boolean,
     hasHtmlApp: Boolean,
     onOpenHtmlApp: () -> Unit
 ) {
@@ -602,18 +606,30 @@ private fun HeroCockpitBanner(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val badgeBg = when {
+                    isShiftPaused -> Color(0xFF332600)
+                    isReadingActive -> Color(0xFF063822)
+                    else -> Color(0xFF1E293B)
+                }
+                val badgeBorder = when {
+                    isShiftPaused -> Color(0xFFFFD600)
+                    isReadingActive -> Color(0xFF00E676)
+                    else -> Color(0xFF475569)
+                }
+                val badgeText = when {
+                    isShiftPaused -> "⏸ MODO ECONOMIA"
+                    isReadingActive -> "● LEITURA ATIVA"
+                    else -> "● MODO PRONTO"
+                }
                 Surface(
-                    color = if (isReadingActive) Color(0xFF063822) else Color(0xFF1E293B),
+                    color = badgeBg,
                     shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isReadingActive) Color(0xFF00E676) else Color(0xFF475569)
-                    )
+                    border = BorderStroke(1.dp, badgeBorder)
                 ) {
                     Text(
-                        text = if (isReadingActive) "● LEITURA ATIVA" else "● MODO PRONTO",
+                        text = badgeText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isReadingActive) Color(0xFF00E676) else Color(0xFFCBD5E1),
+                        color = if (isShiftPaused || isReadingActive) badgeBorder else Color(0xFFCBD5E1),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -662,6 +678,91 @@ private fun HeroCockpitBanner(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (hasHtmlApp) "App HTML" else "Conectar HTML")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyGoalAndBatteryCard(
+    earnedToday: Double,
+    dailyGoalBrl: Double,
+    showDailyGoalBar: Boolean,
+    isShiftPaused: Boolean,
+    onToggleShiftPause: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (isShiftPaused) {
+                Color(0xFF282008)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (isShiftPaused) Color(0xFFFFD600) else MaterialTheme.colorScheme.outline
+        ),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("daily_goal_battery_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (showDailyGoalBar && dailyGoalBrl > 0.0) {
+                DailyGoalProgressStrip(
+                    earnedToday = earnedToday,
+                    goalBrl = dailyGoalBrl
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isShiftPaused) Icons.Filled.PauseCircle else Icons.Filled.BatterySaver,
+                        contentDescription = null,
+                        tint = if (isShiftPaused) Color(0xFFFFD600) else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = if (isShiftPaused) "Modo Economia ativo (em pausa)" else "Economia de bateria",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isShiftPaused) {
+                                "Leitura pausada sem perder permissões"
+                            } else {
+                                "Pause quando parar para almoço ou fim de turno"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                FilledTonalButton(
+                    onClick = onToggleShiftPause,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("shift_pause_toggle_button")
+                ) {
+                    Text(if (isShiftPaused) "Retomar" else "Pausar")
                 }
             }
         }
@@ -805,7 +906,31 @@ private fun openAppInfoSettings(context: Context) {
         data = Uri.fromParts("package", context.packageName, null)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    context.startActivity(intent)
+    runCatching { context.startActivity(intent) }
+        .onFailure {
+            runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+}
+
+private fun openOverlaySettings(context: Context) {
+    val packageIntent = Intent(
+        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+        Uri.parse("package:${context.packageName}")
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(packageIntent) }
+        .onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }.onFailure { openAppInfoSettings(context) }
+        }
+}
+
+private fun openAccessibilitySettings(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { openAppInfoSettings(context) }
 }
 
 @Composable

@@ -14,8 +14,10 @@ import com.example.domain.RideOfferParser
 import com.example.domain.RidePlatform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
@@ -23,6 +25,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lastScanByPkg = ConcurrentHashMap<String, Long>()
+    private val pendingRetryJobs = ConcurrentHashMap<String, Job>()
     private val lastAnalyzedByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
 
     override fun onServiceConnected() {
@@ -36,7 +39,25 @@ class RideReaderAccessibilityService : AccessibilityService() {
         }
         val app = application as? RotaLucroApp
         app?.rideRepository?.setAccessibilityRunning(true)
-        OverlayHudManager.syncFloatingButtonFromState(this, isReadingActive = true, isScreenShareRunning = app?.rideRepository?.isScreenShareRunning?.value == true, targets = app?.rideRepository?.cachedTargets)
+        if (app != null) {
+            serviceScope.launch {
+                app.rideRepository.targetsFlow.collect { targets ->
+                    OverlayHudManager.syncFloatingButtonFromState(
+                        context = this@RideReaderAccessibilityService,
+                        isReadingActive = !targets.isShiftPaused,
+                        isScreenShareRunning = app.rideRepository.isScreenShareRunning.value,
+                        targets = targets
+                    )
+                }
+            }
+        }
+        val initialTargets = app?.rideRepository?.cachedTargets
+        OverlayHudManager.syncFloatingButtonFromState(
+            context = this,
+            isReadingActive = initialTargets?.isShiftPaused != true,
+            isScreenShareRunning = app?.rideRepository?.isScreenShareRunning?.value == true,
+            targets = initialTargets
+        )
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -52,24 +73,30 @@ class RideReaderAccessibilityService : AccessibilityService() {
 
         val app = application as? RotaLucroApp ?: return
         val targets = app.rideRepository.cachedTargets
+        if (targets.isShiftPaused) return
 
         // Collect all visible application windows & driver offer overlays (supports tablet split-screen + Maps foreground!)
-        val candidateRoots = collectVisibleAppRoots()
+        val candidateRoots = collectVisibleAppRoots(event)
         if (candidateRoots.isEmpty()) return
 
         val eventNow = System.currentTimeMillis()
-        val debounceMs = if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) 100L else 350L
+        val debounceMs = if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) 100L else 300L
         val windowPayloads = mutableListOf<Pair<String, String>>()
+        val packagesToRetry = HashSet<String>()
 
         for (root in candidateRoots) {
             val windowPkg = root.packageName?.toString() ?: eventPkg
             if (windowPkg.isBlank() || windowPkg == packageName) continue
             if (!targets.readAllApps && !isMonitoredDriverPackage(windowPkg)) continue
 
-            // Per-package debounce so split-screen apps never block each other while avoiding GPS tick spam
+            // Per-package debounce with trailing-edge retry so UI render bursts never drop the final offer text
             val prevScan = lastScanByPkg[windowPkg] ?: 0L
-            if (eventNow - prevScan < debounceMs) continue
+            if (eventNow - prevScan < debounceMs) {
+                packagesToRetry.add(windowPkg)
+                continue
+            }
             lastScanByPkg[windowPkg] = eventNow
+            pendingRetryJobs.remove(windowPkg)?.cancel()
 
             val text = extractNodeText(root)
             if (text.length >= 8) {
@@ -77,43 +104,69 @@ class RideReaderAccessibilityService : AccessibilityService() {
             }
         }
 
+        for (retryPkg in packagesToRetry) {
+            if (pendingRetryJobs[retryPkg]?.isActive == true) continue
+            pendingRetryJobs[retryPkg] = serviceScope.launch {
+                delay(debounceMs + 40L)
+                val freshTargets = app.rideRepository.getCurrentTargets()
+                val delayedRoots = collectVisibleAppRoots(null)
+                    .filter { (it.packageName?.toString() ?: "") == retryPkg }
+                val delayedPayloads = delayedRoots.mapNotNull { root ->
+                    val text = extractNodeText(root)
+                    if (text.length >= 8) retryPkg to text else null
+                }
+                if (delayedPayloads.isNotEmpty()) {
+                    lastScanByPkg[retryPkg] = System.currentTimeMillis()
+                    analyzeWindowPayloads(app, freshTargets, delayedPayloads)
+                }
+            }
+        }
+
         if (windowPayloads.isEmpty()) return
 
         serviceScope.launch {
             val freshTargets = app.rideRepository.getCurrentTargets()
-            for ((windowPkg, extractedText) in windowPayloads) {
-                val parsed = RideOfferParser.parse(
-                    rawText = extractedText,
-                    targets = freshTargets,
-                    source = ReadSource.ACCESSIBILITY,
-                    packageName = windowPkg
-                ) ?: continue
+            analyzeWindowPayloads(app, freshTargets, windowPayloads)
+        }
+    }
 
-                val signature = OverlayHudManager.buildRideSignature(parsed)
-                if (OverlayHudManager.shouldSkipForDismissedOffer(parsed.platform, signature)) {
-                    continue
-                }
+    private suspend fun analyzeWindowPayloads(
+        app: RotaLucroApp,
+        freshTargets: com.example.domain.DriverTargets,
+        windowPayloads: List<Pair<String, String>>
+    ) {
+        for ((windowPkg, extractedText) in windowPayloads) {
+            val parsed = RideOfferParser.parse(
+                rawText = extractedText,
+                targets = freshTargets,
+                source = ReadSource.ACCESSIBILITY,
+                packageName = windowPkg
+            ) ?: continue
 
-                val now = System.currentTimeMillis()
-                val prev = lastAnalyzedByPlatform[parsed.platform]
-                if (prev != null && prev.first == signature && (now - prev.second) < 90_000L) {
-                    continue
-                }
-                if (!OverlayHudManager.tryClaimOfferIfFresh(parsed.platform, signature, now)) {
-                    continue
-                }
-                lastAnalyzedByPlatform[parsed.platform] = signature to now
-
-                val saved = app.rideRepository.recordRide(parsed)
-                if (freshTargets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(this@RideReaderAccessibilityService)) {
-                    OverlayHudManager.showRide(
-                        context = this@RideReaderAccessibilityService,
-                        ride = saved,
-                        targets = freshTargets
-                    )
-                }
-                RideNotificationHelper.showRideAlertNotification(this@RideReaderAccessibilityService, saved)
+            val signature = OverlayHudManager.buildRideSignature(parsed)
+            if (OverlayHudManager.shouldSkipForDismissedOffer(parsed.platform, signature)) {
+                continue
             }
+
+            val now = System.currentTimeMillis()
+            val prev = lastAnalyzedByPlatform[parsed.platform]
+            if (prev != null && prev.first == signature && (now - prev.second) < 90_000L) {
+                continue
+            }
+            if (!OverlayHudManager.tryClaimOfferIfFresh(parsed.platform, signature, now)) {
+                continue
+            }
+            lastAnalyzedByPlatform[parsed.platform] = signature to now
+
+            val saved = app.rideRepository.recordRide(parsed)
+            if (freshTargets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(this@RideReaderAccessibilityService)) {
+                OverlayHudManager.showRide(
+                    context = this@RideReaderAccessibilityService,
+                    ride = saved,
+                    targets = freshTargets
+                )
+            }
+            RideNotificationHelper.showRideAlertNotification(this@RideReaderAccessibilityService, saved)
         }
     }
 
@@ -126,11 +179,17 @@ class RideReaderAccessibilityService : AccessibilityService() {
         val app = application as? RotaLucroApp
         app?.rideRepository?.setAccessibilityRunning(false)
         val screenShareActive = app?.rideRepository?.isScreenShareRunning?.value == true
-        OverlayHudManager.syncFloatingButtonFromState(this, isReadingActive = screenShareActive, isScreenShareRunning = screenShareActive, targets = app?.rideRepository?.cachedTargets)
+        val paused = app?.rideRepository?.cachedTargets?.isShiftPaused == true
+        OverlayHudManager.syncFloatingButtonFromState(
+            context = this,
+            isReadingActive = !paused && screenShareActive,
+            isScreenShareRunning = screenShareActive,
+            targets = app?.rideRepository?.cachedTargets
+        )
         serviceScope.cancel()
     }
 
-    private fun collectVisibleAppRoots(): List<AccessibilityNodeInfo> {
+    private fun collectVisibleAppRoots(event: AccessibilityEvent?): List<AccessibilityNodeInfo> {
         val roots = mutableListOf<AccessibilityNodeInfo>()
         val seenWindowIds = HashSet<Int>()
 
@@ -146,32 +205,46 @@ class RideReaderAccessibilityService : AccessibilityService() {
             val isRelevantWindow = window.type == AccessibilityWindowInfo.TYPE_APPLICATION ||
                 isMonitoredDriverPackage(pkg)
             if (!isRelevantWindow) continue
-            if (seenWindowIds.add(root.windowId)) {
+            if (root.windowId < 0 || seenWindowIds.add(root.windowId)) {
                 roots.add(root)
             }
         }
 
         val activeRoot = rootInActiveWindow
-        if (activeRoot != null && seenWindowIds.add(activeRoot.windowId)) {
+        if (activeRoot != null && (activeRoot.windowId < 0 || seenWindowIds.add(activeRoot.windowId))) {
             roots.add(activeRoot)
+        }
+
+        val sourceNode = event?.source
+        if (sourceNode != null) {
+            var top: AccessibilityNodeInfo = sourceNode
+            var steps = 0
+            while (steps < 40) {
+                val parent = top.parent ?: break
+                top = parent
+                steps++
+            }
+            if (top.windowId < 0 || seenWindowIds.add(top.windowId)) {
+                roots.add(top)
+            }
         }
         return roots
     }
 
     private fun isMonitoredDriverPackage(pkg: String): Boolean {
-        return RidePlatform.coreRideSharePlatforms.any { platform ->
+        return RidePlatform.entries.any { platform ->
             platform.packageHints.any { hint -> pkg.contains(hint, ignoreCase = true) }
         }
     }
 
     private fun extractNodeText(root: AccessibilityNodeInfo): String {
-        val builder = StringBuilder(384)
+        val builder = StringBuilder(512)
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         queue.add(root to 0)
 
-        while (queue.isNotEmpty() && builder.length < 2800) {
+        while (queue.isNotEmpty() && builder.length < 6000) {
             val (node, depth) = queue.removeFirst()
-            if (depth > 30) continue
+            if (depth > 45) continue
             if (depth > 0 && !node.isVisibleToUser) continue
 
             val text = node.text?.toString()?.trim()

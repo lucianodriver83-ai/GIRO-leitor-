@@ -27,8 +27,11 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
 
-      - name: Criar chave de teste (debug.keystore)
+      - name: Preparar chave de assinatura (debug.keystore)
         run: |
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
+          fi
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
@@ -39,11 +42,11 @@ jobs:
       - name: Preparar Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compilar APK Giro Leitor
+      - name: Compilar APK Giro Leitor (Leve ARM64)
         run: |
           sed -i 's/\r$//' gradlew || true
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug -PgiroMobileAbis=arm64-v8a --no-daemon --stacktrace
 
       - name: Preparar arquivo para download direto
         run: |

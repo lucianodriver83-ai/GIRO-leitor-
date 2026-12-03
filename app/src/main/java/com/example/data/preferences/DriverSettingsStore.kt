@@ -56,6 +56,9 @@ class DriverSettingsStore(private val context: Context) {
         val SHOW_OVERLAY_DIST_TIME = booleanPreferencesKey("show_overlay_dist_time")
         val SHOW_OVERLAY_ACTIONS = booleanPreferencesKey("show_overlay_actions")
         val SHOW_FLOATING_BUTTON = booleanPreferencesKey("show_floating_button")
+        val DAILY_EARNINGS_GOAL_BRL = doublePreferencesKey("daily_earnings_goal_brl")
+        val SHOW_DAILY_GOAL_BAR = booleanPreferencesKey("show_daily_goal_bar")
+        val IS_SHIFT_PAUSED = booleanPreferencesKey("is_shift_paused")
     }
 
     val targetsFlow: Flow<DriverTargets> = context.driverSettingsDataStore.data.map { prefs ->
@@ -96,7 +99,10 @@ class DriverSettingsStore(private val context: Context) {
             showOverlayNetProfit = prefs[Keys.SHOW_OVERLAY_NET_PROFIT] ?: true,
             showOverlayDistanceTime = prefs[Keys.SHOW_OVERLAY_DIST_TIME] ?: true,
             showOverlayActions = prefs[Keys.SHOW_OVERLAY_ACTIONS] ?: false,
-            showFloatingButton = prefs[Keys.SHOW_FLOATING_BUTTON] ?: true
+            showFloatingButton = prefs[Keys.SHOW_FLOATING_BUTTON] ?: true,
+            dailyEarningsGoalBrl = (prefs[Keys.DAILY_EARNINGS_GOAL_BRL] ?: 250.0).coerceAtLeast(10.0),
+            showDailyGoalBar = prefs[Keys.SHOW_DAILY_GOAL_BAR] ?: true,
+            isShiftPaused = prefs[Keys.IS_SHIFT_PAUSED] ?: false
         )
     }
 
@@ -136,6 +142,9 @@ class DriverSettingsStore(private val context: Context) {
             prefs[Keys.SHOW_OVERLAY_DIST_TIME] = targets.showOverlayDistanceTime
             prefs[Keys.SHOW_OVERLAY_ACTIONS] = targets.showOverlayActions
             prefs[Keys.SHOW_FLOATING_BUTTON] = targets.showFloatingButton
+            prefs[Keys.DAILY_EARNINGS_GOAL_BRL] = targets.dailyEarningsGoalBrl.coerceAtLeast(10.0)
+            prefs[Keys.SHOW_DAILY_GOAL_BAR] = targets.showDailyGoalBar
+            prefs[Keys.IS_SHIFT_PAUSED] = targets.isShiftPaused
         }
     }
 

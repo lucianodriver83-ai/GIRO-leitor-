@@ -70,6 +70,7 @@ object OverlayHudManager {
     private var floatingBtnY: Int? = null
     private var floatingReadingActive: Boolean = false
     private var floatingScreenShareRunning: Boolean = false
+    private var floatingShiftPaused: Boolean = false
 
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
 
@@ -199,32 +200,42 @@ object OverlayHudManager {
         isScreenShareRunning: Boolean,
         targets: DriverTargets? = null
     ) {
+        val paused = targets?.isShiftPaused == true
         val shouldShow = (targets?.showFloatingButton ?: true) && canDrawOverlays(context)
         if (!shouldShow) {
             hideFloatingButton()
             return
         }
-        showFloatingButton(context, isReadingActive, isScreenShareRunning)
+        showFloatingButton(context, isReadingActive, isScreenShareRunning, paused)
     }
 
     fun showFloatingButton(
         context: Context,
         isReadingActive: Boolean,
-        isScreenShareRunning: Boolean
+        isScreenShareRunning: Boolean,
+        isShiftPaused: Boolean = false
     ) {
         if (!canDrawOverlays(context)) return
         val appContext = context.applicationContext
         mainHandler.post {
             floatingReadingActive = isReadingActive
             floatingScreenShareRunning = isScreenShareRunning
+            floatingShiftPaused = isShiftPaused
             val wm = (windowManager ?: appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
                 ?: return@post
             windowManager = wm
 
             val existing = floatingBtnView
-            if (existing != null) {
-                styleFloatingPill(appContext, existing, isReadingActive)
+            if (existing != null && existing.isAttachedToWindow) {
+                styleFloatingPill(appContext, existing, isReadingActive, isShiftPaused)
                 return@post
+            } else if (existing != null) {
+                floatingBtnView = null
+                floatingBtnParams = null
+                try {
+                    wm.removeViewImmediate(existing)
+                } catch (_: Exception) {
+                }
             }
 
             val screenWidth = appContext.resources.displayMetrics.widthPixels
@@ -256,7 +267,7 @@ object OverlayHudManager {
                 setPadding(dp(appContext, 12), dp(appContext, 8), dp(appContext, 12), dp(appContext, 8))
                 elevation = dp(appContext, 6).toFloat()
             }
-            styleFloatingPill(appContext, pill, isReadingActive)
+            styleFloatingPill(appContext, pill, isReadingActive, isShiftPaused)
 
             val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop
             var initialX = 0
@@ -266,7 +277,7 @@ object OverlayHudManager {
             var moved = false
             var downAt = 0L
 
-            pill.setOnTouchListener { _, event ->
+            pill.setOnTouchListener { v, event ->
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         initialX = params.x
@@ -297,22 +308,51 @@ object OverlayHudManager {
                     }
                     MotionEvent.ACTION_UP -> {
                         if (!moved) {
+                            v.performClick()
                             val heldMs = System.currentTimeMillis() - downAt
-                            if (heldMs >= 550L || !floatingReadingActive) {
+                            if (heldMs >= 550L) {
                                 val openIntent = Intent(appContext, com.example.MainActivity::class.java).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                 }
-                                appContext.startActivity(openIntent)
+                                runCatching { appContext.startActivity(openIntent) }
+                            } else if (floatingShiftPaused) {
+                                ioScope.launch {
+                                    val repo = (appContext as? RotaLucroApp)?.rideRepository ?: return@launch
+                                    val current = repo.getCurrentTargets()
+                                    val resumed = current.copy(isShiftPaused = false)
+                                    repo.saveTargets(resumed)
+                                    val activeNow = repo.isAccessibilityRunning.value ||
+                                        RideReaderAccessibilityService.isEnabledInSettings(appContext) ||
+                                        repo.isScreenShareRunning.value
+                                    syncFloatingButtonFromState(
+                                        context = appContext,
+                                        isReadingActive = activeNow,
+                                        isScreenShareRunning = repo.isScreenShareRunning.value,
+                                        targets = resumed
+                                    )
+                                }
+                                Toast.makeText(appContext, "Giro Leitor: leitura retomada!", Toast.LENGTH_SHORT).show()
+                            } else if (!floatingReadingActive) {
+                                val openIntent = Intent(appContext, com.example.MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                }
+                                runCatching { appContext.startActivity(openIntent) }
                             } else if (floatingScreenShareRunning) {
                                 val scanIntent = Intent(appContext, ScreenCaptureService::class.java).apply {
                                     action = ScreenCaptureService.ACTION_SCAN_NOW
                                 }
-                                appContext.startService(scanIntent)
-                                Toast.makeText(appContext, "Giro Leitor: lendo tela agora...", Toast.LENGTH_SHORT).show()
+                                val sent = runCatching {
+                                    appContext.startService(scanIntent)
+                                }.isSuccess || runCatching {
+                                    androidx.core.content.ContextCompat.startForegroundService(appContext, scanIntent)
+                                }.isSuccess
+                                if (sent) {
+                                    Toast.makeText(appContext, "Giro Leitor: lendo tela agora...", Toast.LENGTH_SHORT).show()
+                                }
                             } else {
                                 Toast.makeText(
                                     appContext,
-                                    "Giro Leitor ativo! Aguardando corrida na tela (segure para abrir).",
+                                    "Acessibilidade ativa! Aguardando corrida (segure para abrir).",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -347,9 +387,22 @@ object OverlayHudManager {
         }
     }
 
-    private fun styleFloatingPill(context: Context, pill: TextView, isReadingActive: Boolean) {
-        val accentHex = if (isReadingActive) Color.parseColor("#00E676") else Color.parseColor("#FFD600")
-        pill.text = if (isReadingActive) "● GIRO" else "● ATIVAR"
+    private fun styleFloatingPill(
+        context: Context,
+        pill: TextView,
+        isReadingActive: Boolean,
+        isShiftPaused: Boolean = false
+    ) {
+        val accentHex = when {
+            isShiftPaused -> Color.parseColor("#FFD600")
+            isReadingActive -> Color.parseColor("#00E676")
+            else -> Color.parseColor("#FFD600")
+        }
+        pill.text = when {
+            isShiftPaused -> "⏸ PAUSA"
+            isReadingActive -> "● GIRO"
+            else -> "● ATIVAR"
+        }
         pill.setTextColor(accentHex)
         pill.background = GradientDrawable().apply {
             setColor(Color.argb(232, 15, 23, 42))
@@ -508,7 +561,7 @@ object OverlayHudManager {
         var initialTouchY = 0f
         var moved = false
 
-        root.setOnTouchListener { _, event ->
+        root.setOnTouchListener { v, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x
@@ -534,6 +587,7 @@ object OverlayHudManager {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
+                        v.performClick()
                         hidePlatform(ride.platform, markDismissed = true)
                     } else {
                         val savedX = params.x

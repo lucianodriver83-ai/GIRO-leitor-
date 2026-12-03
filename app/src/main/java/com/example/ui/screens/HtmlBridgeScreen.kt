@@ -159,39 +159,13 @@ fun HtmlBridgeScreen(
             }
         } else {
             val bridge = remember(uiState.latestRide, uiState.recentRides, uiState.acceptedRides, uiState.recentExpenses, uiState.targets) {
-                object {
-                    @JavascriptInterface
-                    fun getLatestRideJson(): String {
-                        val ride = uiState.latestRide ?: return "null"
-                        return RideShareFormatter.toJson(ride)
-                    }
-
-                    @JavascriptInterface
-                    fun getHistoryJson(): String {
-                        return RideShareFormatter.toJsonArray(uiState.recentRides)
-                    }
-
-                    @JavascriptInterface
-                    fun getAcceptedRidesJson(): String {
-                        return RideShareFormatter.toJsonArray(uiState.acceptedRides)
-                    }
-
-                    @JavascriptInterface
-                    fun getFinancialBundleJson(daysBack: Int): String {
-                        val period = when (daysBack) {
-                            1 -> RideShareFormatter.ExportPeriod.TODAY
-                            7 -> RideShareFormatter.ExportPeriod.WEEK
-                            30 -> RideShareFormatter.ExportPeriod.MONTH
-                            else -> RideShareFormatter.ExportPeriod.ALL
-                        }
-                        return RideShareFormatter.toFinancialExportJson(
-                            rides = uiState.recentRides,
-                            expenses = uiState.recentExpenses,
-                            targets = uiState.targets,
-                            period = period
-                        )
-                    }
-                }
+                GiroLeitorJsBridge(
+                    latestRide = uiState.latestRide,
+                    recentRides = uiState.recentRides,
+                    acceptedRides = uiState.acceptedRides,
+                    recentExpenses = uiState.recentExpenses,
+                    targets = uiState.targets
+                )
             }
 
             AndroidView(
@@ -215,7 +189,7 @@ fun HtmlBridgeScreen(
 private fun createConfiguredWebView(
     context: android.content.Context,
     urlOrUri: String,
-    bridge: Any,
+    bridge: GiroLeitorJsBridge,
     onPageLoaded: (WebView) -> Unit
 ): WebView {
     return WebView(context).apply {
@@ -257,5 +231,45 @@ private fun createConfiguredWebView(
             }
             loadUrl(safeUrl)
         }
+    }
+}
+
+private class GiroLeitorJsBridge(
+    private val latestRide: com.example.domain.ParsedRide?,
+    private val recentRides: List<com.example.domain.ParsedRide>,
+    private val acceptedRides: List<com.example.domain.ParsedRide>,
+    private val recentExpenses: List<com.example.domain.ExpenseEntry>,
+    private val targets: com.example.domain.DriverTargets
+) {
+    @JavascriptInterface
+    fun getLatestRideJson(): String {
+        val ride = latestRide ?: return "null"
+        return RideShareFormatter.toJson(ride)
+    }
+
+    @JavascriptInterface
+    fun getHistoryJson(): String {
+        return RideShareFormatter.toJsonArray(recentRides)
+    }
+
+    @JavascriptInterface
+    fun getAcceptedRidesJson(): String {
+        return RideShareFormatter.toJsonArray(acceptedRides)
+    }
+
+    @JavascriptInterface
+    fun getFinancialBundleJson(daysBack: Int): String {
+        val period = when (daysBack) {
+            1 -> RideShareFormatter.ExportPeriod.TODAY
+            7 -> RideShareFormatter.ExportPeriod.WEEK
+            30 -> RideShareFormatter.ExportPeriod.MONTH
+            else -> RideShareFormatter.ExportPeriod.ALL
+        }
+        return RideShareFormatter.toFinancialExportJson(
+            rides = recentRides,
+            expenses = recentExpenses,
+            targets = targets,
+            period = period
+        )
     }
 }

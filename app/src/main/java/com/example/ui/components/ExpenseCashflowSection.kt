@@ -28,12 +28,15 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,7 +146,65 @@ fun CashflowSummaryCard(
                     modifier = Modifier.weight(1f)
                 )
             }
+
+            if (targets.showDailyGoalBar && targets.dailyEarningsGoalBrl > 0.0) {
+                DailyGoalProgressStrip(
+                    earnedToday = summary.todayAcceptedGross,
+                    goalBrl = targets.dailyEarningsGoalBrl
+                )
+            }
         }
+    }
+}
+
+@Composable
+fun DailyGoalProgressStrip(
+    earnedToday: Double,
+    goalBrl: Double,
+    modifier: Modifier = Modifier
+) {
+    val safeGoal = goalBrl.coerceAtLeast(1.0)
+    val progress = (earnedToday / safeGoal).toFloat().coerceIn(0f, 1f)
+    val remaining = (safeGoal - earnedToday).coerceAtLeast(0.0)
+    val extra = (earnedToday - safeGoal).coerceAtLeast(0.0)
+    val pct = ((earnedToday / safeGoal) * 100.0).toInt().coerceAtLeast(0)
+    val barColor = if (earnedToday >= safeGoal) Color(0xFF00E676) else Color(0xFF38BDF8)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Meta hoje: ${RideShareFormatter.formatBrl(earnedToday)} / ${RideShareFormatter.formatBrl(safeGoal)}",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = if (earnedToday >= safeGoal) {
+                    "Batida! +${RideShareFormatter.formatBrl(extra)}"
+                } else {
+                    "$pct% • Faltam ${RideShareFormatter.formatBrl(remaining)}"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = barColor
+            )
+        }
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp)),
+            color = barColor,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant
+        )
     }
 }
 

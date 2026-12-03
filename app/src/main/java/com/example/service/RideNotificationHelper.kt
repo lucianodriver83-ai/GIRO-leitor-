@@ -94,7 +94,7 @@ object RideNotificationHelper {
         )
 
         return NotificationCompat.Builder(context, CHANNEL_CAPTURE)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_giro)
             .setContentTitle("Giro Leitor • Compartilhamento ativo")
             .setContentText("Lendo ofertas de corrida na tela em tempo real.")
             .setOngoing(true)
@@ -163,7 +163,7 @@ object RideNotificationHelper {
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ALERT)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_giro)
             .setContentTitle(title)
             .setContentText(
                 if (ride.destinationAddress.isNotBlank()) {
@@ -221,6 +221,9 @@ object RideNotificationHelper {
             builder.addAction(0, "Compartilhar", sharePending)
         }
 
-        NotificationManagerCompat.from(context).notify(notifId, builder.build())
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+        } catch (_: SecurityException) {
+        }
     }
 }

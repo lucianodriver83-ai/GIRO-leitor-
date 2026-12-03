@@ -238,12 +238,13 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
         _isOverlayGranted.value = overlayOn
         _isNotificationsGranted.value = RideNotificationHelper.areNotificationsAllowed(ctx)
         val screenShareOn = repository.isScreenShareRunning.value
-        val readingActive = accOn || repository.isAccessibilityRunning.value || screenShareOn
+        val cached = repository.cachedTargets
+        val readingActive = !cached.isShiftPaused && (accOn || repository.isAccessibilityRunning.value || screenShareOn)
         OverlayHudManager.syncFloatingButtonFromState(
             context = ctx,
             isReadingActive = readingActive,
             isScreenShareRunning = screenShareOn,
-            targets = repository.cachedTargets
+            targets = cached
         )
     }
 
@@ -343,7 +344,8 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             uiState.value.latestRide?.let { current ->
                 repository.setLatestRidePreview(RideOfferParser.recalculate(current, newTargets))
             }
-            val readingActive = _isAccessibilitySettingsOn.value || repository.isAccessibilityRunning.value || repository.isScreenShareRunning.value
+            val readingActive = !newTargets.isShiftPaused &&
+                (_isAccessibilitySettingsOn.value || repository.isAccessibilityRunning.value || repository.isScreenShareRunning.value)
             OverlayHudManager.syncFloatingButtonFromState(
                 context = getApplication(),
                 isReadingActive = readingActive,
@@ -351,6 +353,35 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
                 targets = newTargets
             )
             _messages.emit("Metas e card salvos!")
+        }
+    }
+
+    fun setShiftPaused(paused: Boolean) {
+        viewModelScope.launch {
+            val current = repository.getCurrentTargets()
+            val updated = current.copy(isShiftPaused = paused)
+            repository.saveTargets(updated)
+            val ctx = getApplication<Application>()
+            if (paused && repository.isScreenShareRunning.value) {
+                runCatching {
+                    ctx.startService(com.example.service.ScreenCaptureService.createStopIntent(ctx))
+                }
+            }
+            val readingActive = !paused &&
+                (_isAccessibilitySettingsOn.value || repository.isAccessibilityRunning.value || repository.isScreenShareRunning.value)
+            OverlayHudManager.syncFloatingButtonFromState(
+                context = ctx,
+                isReadingActive = readingActive,
+                isScreenShareRunning = repository.isScreenShareRunning.value && !paused,
+                targets = updated
+            )
+            _messages.emit(
+                if (paused) {
+                    "Modo Economia ativado: leitura em pausa."
+                } else {
+                    "Leitura retomada! Bom turno."
+                }
+            )
         }
     }
 

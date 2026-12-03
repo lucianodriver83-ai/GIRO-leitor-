@@ -600,7 +600,7 @@ private fun BestHourRankCard(stat: HourlyEarningsStat) {
 
 @Composable
 private fun RegionStatRankCard(stat: RegionEarningsStat) {
-    val peakText = stat.bestHourOfDay?.let { String.format(" • Pico: %02dh", it) } ?: ""
+    val peakText = stat.bestHourOfDay?.let { String.format(Locale.US, " • Pico: %02dh", it) } ?: ""
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
@@ -659,7 +659,7 @@ private fun PlatformStatCard(stat: PlatformComparisonStat) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                val bestWindow = stat.bestHourOfDay?.let { String.format(" • Pico: %02dh", it) } ?: ""
+                val bestWindow = stat.bestHourOfDay?.let { String.format(Locale.US, " • Pico: %02dh", it) } ?: ""
                 Text(
                     text = "${stat.platform.displayName} (${stat.rideCount} lidas)$bestWindow",
                     style = MaterialTheme.typography.titleMedium,

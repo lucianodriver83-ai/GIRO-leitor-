@@ -42,6 +42,8 @@ class ScreenCaptureService : Service() {
 
     private var lastFrameHash: Long = 0L
     private var lastOcrAt: Long = 0L
+    @Volatile
+    private var lastRecognizedPanels: List<String> = emptyList()
     private val lastAnalyzedByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -59,6 +61,12 @@ class ScreenCaptureService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_SCAN_NOW -> {
+                if (imageReader == null || mediaProjection == null) {
+                    startForegroundWithType()
+                    showMainToast("Compartilhe a tela novamente para ler.")
+                    stopSelfCleanly()
+                    return START_NOT_STICKY
+                }
                 serviceScope.launch { captureAndAnalyzeFrame(force = true) }
                 return START_STICKY
             }
@@ -106,11 +114,11 @@ class ScreenCaptureService : Service() {
         mediaProjection = projection
         projection.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
 
-        // Low-memory capture scaling optimized for 4GB RAM tablets and phones
+        // Sharp OCR scaling while staying light on 4GB RAM devices (only converts to Bitmap on changed frames)
         val (width, height, densityDpi) = getCaptureMetrics()
         val aspect = height.toFloat() / width.coerceAtLeast(1).toFloat()
-        val scaledWidth = (width / 3).coerceIn(320, 540)
-        val scaledHeight = (scaledWidth * aspect).toInt().coerceAtLeast(480)
+        val scaledWidth = (width * 2 / 3).coerceIn(600, 900)
+        val scaledHeight = kotlin.math.round(scaledWidth * aspect).toInt().coerceAtLeast(360)
 
         val reader = ImageReader.newInstance(scaledWidth, scaledHeight, PixelFormat.RGBA_8888, 2)
         imageReader = reader
@@ -127,9 +135,10 @@ class ScreenCaptureService : Service() {
 
         val app = application as? RotaLucroApp
         app?.rideRepository?.setScreenShareRunning(true)
+        val paused = app?.rideRepository?.cachedTargets?.isShiftPaused == true
         OverlayHudManager.syncFloatingButtonFromState(
             context = this,
-            isReadingActive = true,
+            isReadingActive = !paused,
             isScreenShareRunning = true,
             targets = app?.rideRepository?.cachedTargets
         )
@@ -144,12 +153,28 @@ class ScreenCaptureService : Service() {
     }
 
     private suspend fun captureAndAnalyzeFrame(force: Boolean) {
+        val app = application as? RotaLucroApp
+        if (!force && app?.rideRepository?.cachedTargets?.isShiftPaused == true) {
+            return
+        }
         val reader = imageReader ?: return
         val image = try {
             reader.acquireLatestImage()
         } catch (_: Exception) {
             null
-        } ?: return
+        }
+
+        if (image == null) {
+            if (force) {
+                val cachedPanels = lastRecognizedPanels
+                if (cachedPanels.isNotEmpty()) {
+                    processOcrPanels(cachedPanels, force = true, now = System.currentTimeMillis())
+                } else {
+                    showMainToast("Aguardando tela mudar para ler...")
+                }
+            }
+            return
+        }
 
         val now = System.currentTimeMillis()
         var preHash = 0L
@@ -194,46 +219,65 @@ class ScreenCaptureService : Service() {
 
             // Split-screen spatial clustering keeps left/right or top/bottom apps strictly isolated
             val panels = OcrHelper.recognizeBitmapPanels(bitmap)
-            if (panels.isEmpty()) return
-
-            val app = application as? RotaLucroApp ?: return
-            val targets = app.rideRepository.getCurrentTargets()
-
-            for (panelText in panels) {
-                if (panelText.length < 8) continue
-                val parsed = RideOfferParser.parse(
-                    rawText = panelText,
-                    targets = targets,
-                    source = ReadSource.SCREEN_SHARE
-                ) ?: continue
-
-                val signature = OverlayHudManager.buildRideSignature(parsed)
-                if (!force && OverlayHudManager.shouldSkipForDismissedOffer(parsed.platform, signature)) {
-                    continue
-                }
-
-                val prev = lastAnalyzedByPlatform[parsed.platform]
-                if (!force && prev != null && prev.first == signature && (now - prev.second) < 90_000L) {
-                    continue
-                }
-                if (!force && !OverlayHudManager.tryClaimOfferIfFresh(parsed.platform, signature, now)) {
-                    continue
-                }
-                lastAnalyzedByPlatform[parsed.platform] = signature to now
-
-                val saved = app.rideRepository.recordRide(parsed)
-                if (targets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(this)) {
-                    OverlayHudManager.showRide(
-                        context = this,
-                        ride = saved,
-                        targets = targets,
-                        forceShow = force
-                    )
-                }
-                RideNotificationHelper.showRideAlertNotification(this, saved)
+            if (panels.isEmpty()) {
+                if (force) showMainToast("Nenhum texto reconhecido na tela.")
+                return
             }
+            lastRecognizedPanels = panels
+            processOcrPanels(panels, force = force, now = now)
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    private suspend fun processOcrPanels(panels: List<String>, force: Boolean, now: Long) {
+        val app = application as? RotaLucroApp ?: return
+        val targets = app.rideRepository.getCurrentTargets()
+        var matchedAny = false
+
+        for (panelText in panels) {
+            if (panelText.length < 8) continue
+            val parsed = RideOfferParser.parse(
+                rawText = panelText,
+                targets = targets,
+                source = ReadSource.SCREEN_SHARE
+            ) ?: continue
+
+            matchedAny = true
+            val signature = OverlayHudManager.buildRideSignature(parsed)
+            if (!force && OverlayHudManager.shouldSkipForDismissedOffer(parsed.platform, signature)) {
+                continue
+            }
+
+            val prev = lastAnalyzedByPlatform[parsed.platform]
+            if (!force && prev != null && prev.first == signature && (now - prev.second) < 90_000L) {
+                continue
+            }
+            if (!force && !OverlayHudManager.tryClaimOfferIfFresh(parsed.platform, signature, now)) {
+                continue
+            }
+            lastAnalyzedByPlatform[parsed.platform] = signature to now
+
+            val saved = app.rideRepository.recordRide(parsed)
+            if (targets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(this)) {
+                OverlayHudManager.showRide(
+                    context = this,
+                    ride = saved,
+                    targets = targets,
+                    forceShow = force
+                )
+            }
+            RideNotificationHelper.showRideAlertNotification(this, saved)
+        }
+
+        if (force && !matchedAny) {
+            showMainToast("Nenhuma oferta de corrida (Uber/99/inDrive com R$ e km) na tela.")
+        }
+    }
+
+    private fun showMainToast(message: String) {
+        Handler(Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -306,9 +350,10 @@ class ScreenCaptureService : Service() {
         val app = application as? RotaLucroApp
         app?.rideRepository?.setScreenShareRunning(false)
         val accActive = app?.rideRepository?.isAccessibilityRunning?.value == true
+        val paused = app?.rideRepository?.cachedTargets?.isShiftPaused == true
         OverlayHudManager.syncFloatingButtonFromState(
             context = this,
-            isReadingActive = accActive,
+            isReadingActive = !paused && accActive,
             isScreenShareRunning = false,
             targets = app?.rideRepository?.cachedTargets
         )
@@ -322,9 +367,10 @@ class ScreenCaptureService : Service() {
         val app = application as? RotaLucroApp
         app?.rideRepository?.setScreenShareRunning(false)
         val accActive = app?.rideRepository?.isAccessibilityRunning?.value == true
+        val paused = app?.rideRepository?.cachedTargets?.isShiftPaused == true
         OverlayHudManager.syncFloatingButtonFromState(
             context = this,
-            isReadingActive = accActive,
+            isReadingActive = !paused && accActive,
             isScreenShareRunning = false,
             targets = app?.rideRepository?.cachedTargets
         )
