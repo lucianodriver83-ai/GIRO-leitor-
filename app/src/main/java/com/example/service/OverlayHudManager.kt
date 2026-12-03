@@ -64,6 +64,13 @@ object OverlayHudManager {
     private val dismissedSignaturesByPlatform = ConcurrentHashMap<RidePlatform, String>()
     private val recentRecordedByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
 
+    private var floatingBtnView: TextView? = null
+    private var floatingBtnParams: WindowManager.LayoutParams? = null
+    private var floatingBtnX: Int? = null
+    private var floatingBtnY: Int? = null
+    private var floatingReadingActive: Boolean = false
+    private var floatingScreenShareRunning: Boolean = false
+
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
 
     fun buildRideSignature(ride: ParsedRide): String {
@@ -183,6 +190,171 @@ object OverlayHudManager {
             keys.forEach { platform ->
                 removeSlotImmediate(platform, markDismissed = markDismissed)
             }
+        }
+    }
+
+    fun syncFloatingButtonFromState(
+        context: Context,
+        isReadingActive: Boolean,
+        isScreenShareRunning: Boolean,
+        targets: DriverTargets? = null
+    ) {
+        val shouldShow = (targets?.showFloatingButton ?: true) && canDrawOverlays(context)
+        if (!shouldShow) {
+            hideFloatingButton()
+            return
+        }
+        showFloatingButton(context, isReadingActive, isScreenShareRunning)
+    }
+
+    fun showFloatingButton(
+        context: Context,
+        isReadingActive: Boolean,
+        isScreenShareRunning: Boolean
+    ) {
+        if (!canDrawOverlays(context)) return
+        val appContext = context.applicationContext
+        mainHandler.post {
+            floatingReadingActive = isReadingActive
+            floatingScreenShareRunning = isScreenShareRunning
+            val wm = (windowManager ?: appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+                ?: return@post
+            windowManager = wm
+
+            val existing = floatingBtnView
+            if (existing != null) {
+                styleFloatingPill(appContext, existing, isReadingActive)
+                return@post
+            }
+
+            val screenWidth = appContext.resources.displayMetrics.widthPixels
+            val screenHeight = appContext.resources.displayMetrics.heightPixels
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = (floatingBtnX ?: (screenWidth - dp(appContext, 102))).coerceIn(0, (screenWidth - dp(appContext, 80)).coerceAtLeast(0))
+                y = (floatingBtnY ?: dp(appContext, 120)).coerceIn(dp(appContext, 28), (screenHeight - dp(appContext, 72)).coerceAtLeast(dp(appContext, 28)))
+            }
+
+            val pill = TextView(appContext).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(dp(appContext, 12), dp(appContext, 8), dp(appContext, 12), dp(appContext, 8))
+                elevation = dp(appContext, 6).toFloat()
+            }
+            styleFloatingPill(appContext, pill, isReadingActive)
+
+            val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop
+            var initialX = 0
+            var initialY = 0
+            var initialTouchX = 0f
+            var initialTouchY = 0f
+            var moved = false
+            var downAt = 0L
+
+            pill.setOnTouchListener { _, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialX = params.x
+                        initialY = params.y
+                        initialTouchX = event.rawX
+                        initialTouchY = event.rawY
+                        moved = false
+                        downAt = System.currentTimeMillis()
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - initialTouchX
+                        val dy = event.rawY - initialTouchY
+                        if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                            moved = true
+                            val maxX = (appContext.resources.displayMetrics.widthPixels - pill.width.coerceAtLeast(dp(appContext, 72))).coerceAtLeast(0)
+                            val maxY = (appContext.resources.displayMetrics.heightPixels - pill.height.coerceAtLeast(dp(appContext, 40))).coerceAtLeast(dp(appContext, 24))
+                            params.x = (initialX + dx.roundToInt()).coerceIn(0, maxX)
+                            params.y = (initialY + dy.roundToInt()).coerceIn(dp(appContext, 24), maxY)
+                            floatingBtnX = params.x
+                            floatingBtnY = params.y
+                            try {
+                                wm.updateViewLayout(pill, params)
+                            } catch (_: Exception) {
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!moved) {
+                            val heldMs = System.currentTimeMillis() - downAt
+                            if (heldMs >= 550L || !floatingReadingActive) {
+                                val openIntent = Intent(appContext, com.example.MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                }
+                                appContext.startActivity(openIntent)
+                            } else if (floatingScreenShareRunning) {
+                                val scanIntent = Intent(appContext, ScreenCaptureService::class.java).apply {
+                                    action = ScreenCaptureService.ACTION_SCAN_NOW
+                                }
+                                appContext.startService(scanIntent)
+                                Toast.makeText(appContext, "Giro Leitor: lendo tela agora...", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(
+                                    appContext,
+                                    "Giro Leitor ativo! Aguardando corrida na tela (segure para abrir).",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+
+            try {
+                wm.addView(pill, params)
+                floatingBtnView = pill
+                floatingBtnParams = params
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun hideFloatingButton() {
+        mainHandler.post {
+            val view = floatingBtnView ?: return@post
+            floatingBtnView = null
+            floatingBtnParams = null
+            val wm = windowManager
+            if (wm != null) {
+                try {
+                    wm.removeViewImmediate(view)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun styleFloatingPill(context: Context, pill: TextView, isReadingActive: Boolean) {
+        val accentHex = if (isReadingActive) Color.parseColor("#00E676") else Color.parseColor("#FFD600")
+        pill.text = if (isReadingActive) "● GIRO" else "● ATIVAR"
+        pill.setTextColor(accentHex)
+        pill.background = GradientDrawable().apply {
+            setColor(Color.argb(232, 15, 23, 42))
+            cornerRadius = dp(context, 999).toFloat()
+            setStroke(dp(context, 2), accentHex)
         }
     }
 

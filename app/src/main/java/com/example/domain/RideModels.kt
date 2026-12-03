@@ -4,10 +4,10 @@ import kotlinx.serialization.Serializable
 
 enum class RidePlatform(val displayName: String, val packageHints: List<String>) {
     UBER("Uber", listOf("com.ubercab.driver", "com.ubercab")),
-    NINE_NINE("99", listOf("com.taxis99", "com.driver99", "com.didiglobal.driver")),
+    NINE_NINE("99", listOf("com.taxis99", "com.driver99", "com.didiglobal.driver", "didi", "xiaojukeji")),
     INDRIVE("inDrive", listOf("sinet.startup.inDriver")),
     IFOOD("iFood", listOf("br.com.ifood.driver", "br.com.brainweb.ifood")),
-    LALAMOVE("Lalamove", listOf("hk.easyvan.app", "com.lalamove")),
+    LALAMOVE("Lalamove", listOf("hk.easyvan", "com.lalamove")),
     GENERIC("Outro App", emptyList());
 
     companion object {
@@ -113,7 +113,8 @@ data class DriverTargets(
     val showOverlayRsPerHour: Boolean = true,
     val showOverlayNetProfit: Boolean = true,
     val showOverlayDistanceTime: Boolean = true,
-    val showOverlayActions: Boolean = false
+    val showOverlayActions: Boolean = false,
+    val showFloatingButton: Boolean = true
 ) {
     val fuelCostPerKm: Double
         get() = if (kmPerLiter > 0.0) (fuelPricePerLiter.coerceAtLeast(0.0) / kmPerLiter) else 0.0

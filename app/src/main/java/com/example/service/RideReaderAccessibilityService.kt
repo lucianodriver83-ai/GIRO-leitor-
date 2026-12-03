@@ -34,7 +34,9 @@ class RideReaderAccessibilityService : AccessibilityService() {
                 AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             notificationTimeout = 100
         }
-        (application as? RotaLucroApp)?.rideRepository?.setAccessibilityRunning(true)
+        val app = application as? RotaLucroApp
+        app?.rideRepository?.setAccessibilityRunning(true)
+        OverlayHudManager.syncFloatingButtonFromState(this, isReadingActive = true, isScreenShareRunning = app?.rideRepository?.isScreenShareRunning?.value == true, targets = app?.rideRepository?.cachedTargets)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -121,7 +123,10 @@ class RideReaderAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        (application as? RotaLucroApp)?.rideRepository?.setAccessibilityRunning(false)
+        val app = application as? RotaLucroApp
+        app?.rideRepository?.setAccessibilityRunning(false)
+        val screenShareActive = app?.rideRepository?.isScreenShareRunning?.value == true
+        OverlayHudManager.syncFloatingButtonFromState(this, isReadingActive = screenShareActive, isScreenShareRunning = screenShareActive, targets = app?.rideRepository?.cachedTargets)
         serviceScope.cancel()
     }
 
@@ -176,6 +181,18 @@ class RideReaderAccessibilityService : AccessibilityService() {
             val desc = node.contentDescription?.toString()?.trim()
             if (!desc.isNullOrEmpty() && desc != text) {
                 builder.append(desc).append('\n')
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val stateDesc = node.stateDescription?.toString()?.trim()
+                if (!stateDesc.isNullOrEmpty() && stateDesc != text && stateDesc != desc) {
+                    builder.append(stateDesc).append('\n')
+                }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val hint = node.hintText?.toString()?.trim()
+                if (!hint.isNullOrEmpty() && hint != text && hint != desc) {
+                    builder.append(hint).append('\n')
+                }
             }
             val count = node.childCount
             for (i in 0 until count) {

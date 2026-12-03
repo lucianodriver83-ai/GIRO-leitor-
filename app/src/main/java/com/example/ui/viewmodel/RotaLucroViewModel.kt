@@ -232,9 +232,19 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun refreshPermissions() {
         val ctx = getApplication<Application>()
-        _isAccessibilitySettingsOn.value = RideReaderAccessibilityService.isEnabledInSettings(ctx)
-        _isOverlayGranted.value = OverlayHudManager.canDrawOverlays(ctx)
+        val accOn = RideReaderAccessibilityService.isEnabledInSettings(ctx)
+        val overlayOn = OverlayHudManager.canDrawOverlays(ctx)
+        _isAccessibilitySettingsOn.value = accOn
+        _isOverlayGranted.value = overlayOn
         _isNotificationsGranted.value = RideNotificationHelper.areNotificationsAllowed(ctx)
+        val screenShareOn = repository.isScreenShareRunning.value
+        val readingActive = accOn || repository.isAccessibilityRunning.value || screenShareOn
+        OverlayHudManager.syncFloatingButtonFromState(
+            context = ctx,
+            isReadingActive = readingActive,
+            isScreenShareRunning = screenShareOn,
+            targets = repository.cachedTargets
+        )
     }
 
     fun analyzeManualText(rawText: String, showOverlayIfPossible: Boolean = true) {
@@ -333,6 +343,13 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             uiState.value.latestRide?.let { current ->
                 repository.setLatestRidePreview(RideOfferParser.recalculate(current, newTargets))
             }
+            val readingActive = _isAccessibilitySettingsOn.value || repository.isAccessibilityRunning.value || repository.isScreenShareRunning.value
+            OverlayHudManager.syncFloatingButtonFromState(
+                context = getApplication(),
+                isReadingActive = readingActive,
+                isScreenShareRunning = repository.isScreenShareRunning.value,
+                targets = newTargets
+            )
             _messages.emit("Metas e card salvos!")
         }
     }

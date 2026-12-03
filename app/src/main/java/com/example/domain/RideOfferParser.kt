@@ -206,17 +206,19 @@ object RideOfferParser {
         val passengerRating = extractPassengerRating(lines)
 
         // 6. For automatic background readers (Accessibility / Screen Share), only trigger on real incoming offers
-        // with clear ride parameters: known ride app + R$ fare + km + origin & destination route points.
+        // with clear ride parameters: known ride app + R$ fare + km + (origin & destination OR explicit offer card + route/pickup+trip).
         if (isAutomaticSource) {
             val hasExplicitOfferAction = explicitOfferTriggerRegex.containsMatchIn(cleaned)
             val looksLikeActiveOrIdleScreen = activeTripOrIdleNoiseRegex.containsMatchIn(cleaned)
             if (looksLikeActiveOrIdleScreen && !hasExplicitOfferAction) {
                 return null
             }
-            val hasOriginAndDestination = originAddress.isNotBlank() &&
+            val hasBothAddresses = originAddress.isNotBlank() &&
                 destinationAddress.isNotBlank() &&
                 (!originAddress.equals(destinationAddress, ignoreCase = true) || distancesKm.size >= 2)
-            if (!hasOriginAndDestination) {
+            val hasOfferCardWithRouteOrStages = hasExplicitOfferAction &&
+                (originAddress.isNotBlank() || destinationAddress.isNotBlank() || distancesKm.size >= 2)
+            if (!hasBothAddresses && !hasOfferCardWithRouteOrStages) {
                 return null
             }
         }
@@ -323,8 +325,11 @@ object RideOfferParser {
             if (line.matches(Regex("""^[★⭐]?\s*\d[.,]\d{1,2}(\s*\(\d+\))?$"""))) {
                 continue
             }
-            if (uiNoiseRegex.matches(line) ||
-                navNoiseRegex.containsMatchIn(line) ||
+            // Neutral UI badges like "Dinheiro" or "UberX" between a km line and the address must NOT wipe prevWasMetricLine
+            if (uiNoiseRegex.matches(line)) {
+                continue
+            }
+            if (navNoiseRegex.containsMatchIn(line) ||
                 walletOrSummaryNoiseRegex.containsMatchIn(line) ||
                 activeTripOrIdleNoiseRegex.containsMatchIn(line) ||
                 completedOrSummaryNoiseRegex.containsMatchIn(line)

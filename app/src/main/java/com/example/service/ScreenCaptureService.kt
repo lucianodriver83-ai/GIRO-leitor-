@@ -125,7 +125,14 @@ class ScreenCaptureService : Service() {
             null
         )
 
-        (application as? RotaLucroApp)?.rideRepository?.setScreenShareRunning(true)
+        val app = application as? RotaLucroApp
+        app?.rideRepository?.setScreenShareRunning(true)
+        OverlayHudManager.syncFloatingButtonFromState(
+            context = this,
+            isReadingActive = true,
+            isScreenShareRunning = true,
+            targets = app?.rideRepository?.cachedTargets
+        )
 
         scanLoopJob?.cancel()
         scanLoopJob = serviceScope.launch {
@@ -296,7 +303,15 @@ class ScreenCaptureService : Service() {
 
     private fun stopSelfCleanly() {
         releaseProjectionResources()
-        (application as? RotaLucroApp)?.rideRepository?.setScreenShareRunning(false)
+        val app = application as? RotaLucroApp
+        app?.rideRepository?.setScreenShareRunning(false)
+        val accActive = app?.rideRepository?.isAccessibilityRunning?.value == true
+        OverlayHudManager.syncFloatingButtonFromState(
+            context = this,
+            isReadingActive = accActive,
+            isScreenShareRunning = false,
+            targets = app?.rideRepository?.cachedTargets
+        )
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -304,7 +319,15 @@ class ScreenCaptureService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         releaseProjectionResources()
-        (application as? RotaLucroApp)?.rideRepository?.setScreenShareRunning(false)
+        val app = application as? RotaLucroApp
+        app?.rideRepository?.setScreenShareRunning(false)
+        val accActive = app?.rideRepository?.isAccessibilityRunning?.value == true
+        OverlayHudManager.syncFloatingButtonFromState(
+            context = this,
+            isReadingActive = accActive,
+            isScreenShareRunning = false,
+            targets = app?.rideRepository?.cachedTargets
+        )
         serviceScope.cancel()
     }
 

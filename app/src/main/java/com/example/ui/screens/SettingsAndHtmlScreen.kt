@@ -113,6 +113,7 @@ fun SettingsAndHtmlScreen(
     var showNetProfit by remember { mutableStateOf(targets.showOverlayNetProfit) }
     var showDistanceTime by remember { mutableStateOf(targets.showOverlayDistanceTime) }
     var showActions by remember { mutableStateOf(targets.showOverlayActions) }
+    var showFloatingButton by remember { mutableStateOf(targets.showFloatingButton) }
 
     LaunchedEffect(targets) {
         minKmText = targets.minRsPerKm.toString()
@@ -145,6 +146,7 @@ fun SettingsAndHtmlScreen(
         showNetProfit = targets.showOverlayNetProfit
         showDistanceTime = targets.showOverlayDistanceTime
         showActions = targets.showOverlayActions
+        showFloatingButton = targets.showFloatingButton
     }
 
     fun buildCurrentTargets(): DriverTargets {
@@ -180,7 +182,8 @@ fun SettingsAndHtmlScreen(
             showOverlayRsPerHour = showRsPerHour,
             showOverlayNetProfit = showNetProfit,
             showOverlayDistanceTime = showDistanceTime,
-            showOverlayActions = showActions
+            showOverlayActions = showActions,
+            showFloatingButton = showFloatingButton
         )
     }
 
@@ -387,6 +390,12 @@ fun SettingsAndHtmlScreen(
                             subtitle = "Atalhos extras no card flutuante",
                             checked = showActions,
                             onCheckedChange = { showActions = it }
+                        )
+                        ToggleRow(
+                            title = "Mostrar botão flutuante (● GIRO)",
+                            subtitle = "Botão arrastável na tela para leitura rápida ou abrir o app",
+                            checked = showFloatingButton,
+                            onCheckedChange = { showFloatingButton = it }
                         )
                         Text(
                             text = "Origem, destino e o botão Ver no Maps ficam somente nas Notificações e no Histórico para manter o card limpo.",

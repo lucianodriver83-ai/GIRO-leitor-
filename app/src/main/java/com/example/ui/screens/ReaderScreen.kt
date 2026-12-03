@@ -245,6 +245,63 @@ fun ReaderScreen(
                 }
             }
 
+            // Prominent Accessibility Banner for Moto G35 / Android 14+ Restricted Settings
+            if (!uiState.isAccessibilityEnabled) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        ),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Ative 'Giro Leitor Automático' (Acessibilidade)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Necessário para ler corridas de Uber, 99 e inDrive no Moto G35. Se a chave estiver bloqueada/cinza, toque em Info do App (⋮) → 3 pontinhos no topo → Permitir configurações restritas.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { openAppInfoSettings(context) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("open_app_info_a11y_button")
+                                ) {
+                                    Text("Info do App (⋮)")
+                                }
+                                Button(
+                                    onClick = {
+                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("grant_accessibility_button")
+                                ) {
+                                    Text("Ativar")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Notification Permission Banner for all-ride alerts (Android 13+)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !uiState.isNotificationsGranted) {
                 item {
@@ -425,14 +482,14 @@ fun ReaderScreen(
                 )
             }
 
-            // 3. Floating Overlay HUD
+            // 3. Floating Button & Overlay HUD
             item {
                 EngineToggleCard(
-                    title = "Card Flutuante por cima dos apps",
+                    title = "Botão e Card Flutuante por cima dos apps",
                     subtitle = if (uiState.isOverlayGranted) {
-                        "Ativo — sem botão flutuante atrapalhando: o card aparece sozinho na corrida e fecha ao tocar"
+                        "Ativo — botão '● GIRO' arrastável na tela + card automático quando tocar corrida (toque no card para fechar)"
                     } else {
-                        "Permita sobrepor a outros apps para ver R$/km sem sair de Uber/99/inDrive"
+                        "Permita sobrepor a outros apps para mostrar o botão flutuante e o card em Uber/99/inDrive"
                     },
                     active = uiState.isOverlayGranted,
                     icon = Icons.Filled.Layers,
@@ -779,13 +836,13 @@ private fun DeviceCompatibilityCard(
                 text = if (isXiaomi) {
                     "Configuração Xiaomi / Poco (Obrigatório)"
                 } else {
-                    "Guia Rápido: Samsung Tablet & Xiaomi Poco"
+                    "Guia Rápido: Moto G35, Xiaomi Poco e Tablet"
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "• APK do GitHub bloqueado? Info do App → 3 pontinhos (⋮) → Permitir configurações restritas.\n• Xiaomi / Poco M3 Pro: em Info do App → Outras permissões → ative 'Exibir janelas pop-up em 2º plano' e Bateria 'Sem restrições'.\n• Tablet Samsung (Tela Dividida): funciona direto sem botão flutuante; o card abre sozinho nas ofertas dos dois apps.",
+                text = "• Moto G35 / Android 14+: chave de Acessibilidade cinza/bloqueada? Info do App → 3 pontinhos (⋮) → Permitir configurações restritas, depois volte e ative 'Giro Leitor Automático'.\n• Sem aparecer botão '● GIRO'? Ative 'Sobrepor a outros apps' ou ligue 'Compartilhar Tela ao Vivo (OCR)' como alternativa.\n• Xiaomi / Poco: Info do App → Outras permissões → 'Exibir janelas pop-up em 2º plano' e Bateria 'Sem restrições'.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

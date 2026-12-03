@@ -221,19 +221,18 @@ class RideOfferParserTest {
         assertNull(RideOfferParser.parse(noOriginDestAddresses, defaultTargets, ReadSource.ACCESSIBILITY))
         assertNull(RideOfferParser.parse(noOriginDestAddresses, defaultTargets, ReadSource.SCREEN_SHARE))
 
-        val onlyOneAddress = """
+        val onlyOneAddressWithoutOfferButton = """
             99Pop
             R$ 24,00
             1,5 km (4 min)
             Av. Paulista, 1000 - Bela Vista
             6,5 km (15 min)
-            Aceitar
         """.trimIndent()
-        assertNull(RideOfferParser.parse(onlyOneAddress, defaultTargets, ReadSource.ACCESSIBILITY))
-        assertNull(RideOfferParser.parse(onlyOneAddress, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNull(RideOfferParser.parse(onlyOneAddressWithoutOfferButton, defaultTargets, ReadSource.ACCESSIBILITY))
+        assertNull(RideOfferParser.parse(onlyOneAddressWithoutOfferButton, defaultTargets, ReadSource.SCREEN_SHARE))
 
         // Manual paste still works for partial/quick calculations
-        assertNotNull(RideOfferParser.parse(onlyOneAddress, defaultTargets, ReadSource.MANUAL_PASTE))
+        assertNotNull(RideOfferParser.parse(onlyOneAddressWithoutOfferButton, defaultTargets, ReadSource.MANUAL_PASTE))
     }
 
     @Test
@@ -285,5 +284,45 @@ class RideOfferParserTest {
         assertNotNull(parsedOcr)
         assertEquals(RidePlatform.UBER, parsedAcc!!.platform)
         assertEquals(29.40, parsedAcc.totalFare, 0.01)
+    }
+
+    @Test
+    fun parsesRealOfferWithPaymentBadgeBetweenKmAndNeighborhoodOrSingleAddressWithAceitar() {
+        val offerWithBadgesBetweenLines = """
+            99Pop
+            R$ 23,40
+            ★ 4,88
+            1,3 km (4 min)
+            Dinheiro
+            Bela Vista
+            7,2 km (16 min)
+            Pinheiros
+            Aceitar
+        """.trimIndent()
+        val parsed = RideOfferParser.parse(offerWithBadgesBetweenLines, defaultTargets, ReadSource.ACCESSIBILITY)
+        assertNotNull(parsed)
+        assertEquals("Bela Vista", parsed!!.originAddress)
+        assertEquals("Pinheiros", parsed.destinationAddress)
+
+        // Compact phone offer where OCR caught 1 address + pickup/trip km + Aceitar
+        val compactPhoneOffer = """
+            UberX
+            R$ 24,00
+            1,5 km (4 min)
+            Av. Paulista, 1000 - Bela Vista
+            6,5 km (15 min)
+            Aceitar
+        """.trimIndent()
+        assertNotNull(RideOfferParser.parse(compactPhoneOffer, defaultTargets, ReadSource.SCREEN_SHARE))
+
+        // Without Aceitar/Recusar/Ofereça, 1 address alone is still rejected automatically
+        val withoutActionButton = """
+            UberX
+            R$ 24,00
+            1,5 km (4 min)
+            Av. Paulista, 1000 - Bela Vista
+            6,5 km (15 min)
+        """.trimIndent()
+        assertNull(RideOfferParser.parse(withoutActionButton, defaultTargets, ReadSource.SCREEN_SHARE))
     }
 }

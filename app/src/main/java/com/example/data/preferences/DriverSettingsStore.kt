@@ -55,6 +55,7 @@ class DriverSettingsStore(private val context: Context) {
         val SHOW_OVERLAY_NET_PROFIT = booleanPreferencesKey("show_overlay_net_profit")
         val SHOW_OVERLAY_DIST_TIME = booleanPreferencesKey("show_overlay_dist_time")
         val SHOW_OVERLAY_ACTIONS = booleanPreferencesKey("show_overlay_actions")
+        val SHOW_FLOATING_BUTTON = booleanPreferencesKey("show_floating_button")
     }
 
     val targetsFlow: Flow<DriverTargets> = context.driverSettingsDataStore.data.map { prefs ->
@@ -94,7 +95,8 @@ class DriverSettingsStore(private val context: Context) {
             showOverlayRsPerHour = prefs[Keys.SHOW_OVERLAY_RS_HOUR] ?: true,
             showOverlayNetProfit = prefs[Keys.SHOW_OVERLAY_NET_PROFIT] ?: true,
             showOverlayDistanceTime = prefs[Keys.SHOW_OVERLAY_DIST_TIME] ?: true,
-            showOverlayActions = prefs[Keys.SHOW_OVERLAY_ACTIONS] ?: false
+            showOverlayActions = prefs[Keys.SHOW_OVERLAY_ACTIONS] ?: false,
+            showFloatingButton = prefs[Keys.SHOW_FLOATING_BUTTON] ?: true
         )
     }
 
@@ -133,6 +135,7 @@ class DriverSettingsStore(private val context: Context) {
             prefs[Keys.SHOW_OVERLAY_NET_PROFIT] = targets.showOverlayNetProfit
             prefs[Keys.SHOW_OVERLAY_DIST_TIME] = targets.showOverlayDistanceTime
             prefs[Keys.SHOW_OVERLAY_ACTIONS] = targets.showOverlayActions
+            prefs[Keys.SHOW_FLOATING_BUTTON] = targets.showFloatingButton
         }
     }
 
