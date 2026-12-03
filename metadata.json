@@ -1,5 +1,5 @@
 {
-  "name": "Giro Pró Nexus",
+  "name": "Giro Leitor",
   "description": "Leitor leve de tela para motoristas de app calculando R$/km, R$/hora e lucro líquido com compartilhamento para apps financeiros em HTML.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

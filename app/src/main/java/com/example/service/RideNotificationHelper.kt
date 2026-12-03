@@ -95,7 +95,7 @@ object RideNotificationHelper {
 
         return NotificationCompat.Builder(context, CHANNEL_CAPTURE)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Giro Pró Nexus • Compartilhamento ativo")
+            .setContentTitle("Giro Leitor • Compartilhamento ativo")
             .setContentText("Lendo ofertas de corrida na tela em tempo real.")
             .setOngoing(true)
             .setContentIntent(openPending)

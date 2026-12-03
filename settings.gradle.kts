@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Giro Pro Nexus"
+rootProject.name = "Giro Leitor"
 
 include(":app")

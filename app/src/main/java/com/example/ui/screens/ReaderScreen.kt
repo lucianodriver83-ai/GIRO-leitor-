@@ -398,7 +398,7 @@ fun ReaderScreen(
                     subtitle = if (uiState.isAccessibilityEnabled) {
                         "Ativo — lê ofertas de Uber, 99 e inDrive sem pesar na RAM"
                     } else {
-                        "Toque para ativar 'Giro Pró Nexus Leitor de Corridas' nas configurações"
+                        "Toque para ativar 'Giro Leitor Automático' nas configurações"
                     },
                     active = uiState.isAccessibilityEnabled,
                     icon = Icons.Filled.AccessibilityNew,
@@ -416,7 +416,7 @@ fun ReaderScreen(
                     subtitle = if (uiState.isScreenShareRunning) {
                         "Compartilhamento ativo — toque aqui para pausar a leitura por vídeo"
                     } else {
-                        "Compartilhe a tela com o Giro Pró Nexus para leitura visual via OCR"
+                        "Compartilhe a tela com o Giro Leitor para leitura visual via OCR"
                     },
                     active = uiState.isScreenShareRunning,
                     icon = Icons.Filled.Cast,
@@ -569,7 +569,7 @@ private fun HeroCockpitBanner(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Giro Pró Nexus",
+                        text = "Giro Leitor",
                         style = MaterialTheme.typography.headlineMedium,
                         color = Color.White
                     )

@@ -421,7 +421,7 @@ object RideShareFormatter {
             } else {
                 ""
             }
-            appendLine("Giro Pró Nexus • ${ride.platform.displayName} [${ride.verdict.label}$decisionSuffix]")
+            appendLine("Giro Leitor • ${ride.platform.displayName} [${ride.verdict.label}$decisionSuffix]")
             appendLine("Valor: ${formatBrl(ride.totalFare)} | Líq: ${formatBrl(ride.netProfit)}")
             appendLine("Ganho/km: ${formatBrl(ride.rsPerKm)}/km")
             appendLine("Ganho/hora: ${formatBrl(ride.rsPerHour)}/h (${formatBrl(ride.rsPerMin)}/min)")

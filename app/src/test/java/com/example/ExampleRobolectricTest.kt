@@ -28,13 +28,13 @@ class ExampleRobolectricTest {
     fun `read string from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("Giro Pró Nexus", appName)
+        assertEquals("Giro Leitor", appName)
     }
 
     @Test
     fun `launch main activity simulate ride and navigate tabs`() {
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Giro Pró Nexus").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Giro Leitor").assertIsDisplayed()
 
         // Scroll LazyColumn to paste_offer_button and simulate a ride offer
         composeTestRule.onNodeWithTag("reader_list").performScrollToNode(hasTestTag("paste_offer_button"))

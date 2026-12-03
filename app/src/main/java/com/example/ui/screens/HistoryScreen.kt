@@ -415,7 +415,7 @@ fun HistoryScreen(
                         EmptyHistoryPlaceholder(
                             icon = Icons.Filled.Schedule,
                             title = "Sem dados para os gráficos ainda",
-                            body = "Conforme você lê ofertas de Uber, 99 e inDrive, o Giro Pró Nexus monta gráficos de qual app paga mais, regiões mais lucrativas e melhores horários."
+                            body = "Conforme você lê ofertas de Uber, 99 e inDrive, o Giro Leitor monta gráficos de qual app paga mais, regiões mais lucrativas e melhores horários."
                         )
                     }
                 } else {

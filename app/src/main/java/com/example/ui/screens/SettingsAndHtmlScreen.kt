@@ -716,7 +716,7 @@ fun SettingsAndHtmlScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Abra seu arquivo .html local ou link web aqui dentro. O Giro Pró Nexus injeta automaticamente cada corrida lida na ponte window.GiroProNexus e dispara o evento 'giropronexus:ride'.",
+                            text = "Abra seu arquivo .html local ou link web aqui dentro. O Giro Leitor injeta automaticamente cada corrida lida na ponte window.GiroProNexus e dispara o evento 'giropronexus:ride'.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
