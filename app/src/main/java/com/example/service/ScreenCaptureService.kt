@@ -204,6 +204,9 @@ class ScreenCaptureService : Service() {
                 if (!force && prev != null && prev.first == signature && (now - prev.second) < 25000L) {
                     continue
                 }
+                if (!force && !OverlayHudManager.tryClaimOfferIfFresh(parsed.platform, signature, now)) {
+                    continue
+                }
                 lastAnalyzedByPlatform[parsed.platform] = signature to now
 
                 val saved = app.rideRepository.recordRide(parsed)

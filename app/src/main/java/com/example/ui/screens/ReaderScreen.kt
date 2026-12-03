@@ -195,39 +195,50 @@ fun ReaderScreen(
                         shape = MaterialTheme.shapes.large,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Ative 'Sobrepor a outros apps'",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Obrigatório para mostrar o card por cima da Uber, 99 e inDrive.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Button(
-                                onClick = {
-                                    val intent = Intent(
-                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                        Uri.parse("package:${context.packageName}")
-                                    )
-                                    context.startActivity(intent)
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("grant_overlay_button")
+                            Text(
+                                text = "Ative 'Sobrepor a outros apps'",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Obrigatório para mostrar o card por cima da Uber, 99 e inDrive. Se aparecer 'Configuração restrita' (APK do GitHub), toque em Info do App → 3 pontinhos (⋮) no topo → Permitir configurações restritas.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Permitir")
+                                OutlinedButton(
+                                    onClick = { openAppInfoSettings(context) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("open_app_info_overlay_button")
+                                ) {
+                                    Text("Info do App (⋮)")
+                                }
+                                Button(
+                                    onClick = {
+                                        val intent = Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
+                                        context.startActivity(intent)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("grant_overlay_button")
+                                ) {
+                                    Text("Permitir")
+                                }
                             }
                         }
                     }
@@ -303,6 +314,9 @@ fun ReaderScreen(
                         },
                         onAcceptClick = {
                             viewModel.setRideDecision(latest.id, RideDecisionStatus.ACCEPTED)
+                        },
+                        onCompleteClick = {
+                            viewModel.setRideDecision(latest.id, RideDecisionStatus.COMPLETED)
                         },
                         onRejectClick = {
                             viewModel.setRideDecision(latest.id, RideDecisionStatus.REJECTED)
@@ -416,7 +430,7 @@ fun ReaderScreen(
                 EngineToggleCard(
                     title = "Card Flutuante por cima dos apps",
                     subtitle = if (uiState.isOverlayGranted) {
-                        "Ativo — toque no card para fechar; ele volta na próxima corrida"
+                        "Ativo — sem botão flutuante atrapalhando: o card aparece sozinho na corrida e fecha ao tocar"
                     } else {
                         "Permita sobrepor a outros apps para ver R$/km sem sair de Uber/99/inDrive"
                     },
@@ -434,6 +448,13 @@ fun ReaderScreen(
                             context.startActivity(intent)
                         }
                     }
+                )
+            }
+
+            // 4. Samsung Tablet & Xiaomi (Poco M3 Pro) Setup Guide
+            item {
+                DeviceCompatibilityCard(
+                    onOpenAppInfo = { openAppInfoSettings(context) }
                 )
             }
 
@@ -705,6 +726,65 @@ private fun PasteOrSimulateSheetContent(
                     .testTag("calculate_manual_offer_button")
             ) {
                 Text("Calcular R$/km e R$/hora")
+            }
+        }
+    }
+}
+
+private fun openAppInfoSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.fromParts("package", context.packageName, null)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
+}
+
+@Composable
+private fun DeviceCompatibilityCard(
+    onOpenAppInfo: () -> Unit
+) {
+    val isXiaomi = remember {
+        Build.MANUFACTURER.contains("xiaomi", ignoreCase = true) ||
+            Build.BRAND.contains("poco", ignoreCase = true) ||
+            Build.BRAND.contains("redmi", ignoreCase = true)
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("device_compatibility_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = if (isXiaomi) {
+                    "Configuração Xiaomi / Poco (Obrigatório)"
+                } else {
+                    "Guia Rápido: Samsung Tablet & Xiaomi Poco"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "• APK do GitHub bloqueado? Info do App → 3 pontinhos (⋮) → Permitir configurações restritas.\n• Xiaomi / Poco M3 Pro: em Info do App → Outras permissões → ative 'Exibir janelas pop-up em 2º plano' e Bateria 'Sem restrições'.\n• Tablet Samsung (Tela Dividida): funciona direto sem botão flutuante; o card abre sozinho nas ofertas dos dois apps.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = onOpenAppInfo,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("device_open_app_info_button")
+            ) {
+                Text("Abrir Info do App (Configurações Restritas / Xiaomi)")
             }
         }
     }

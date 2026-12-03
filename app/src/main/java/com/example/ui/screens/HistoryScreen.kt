@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -103,6 +105,15 @@ fun HistoryScreen(
     var selectedSection by rememberSaveable { mutableIntStateOf(0) }
     var showExpenseSheet by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
+    var pendingExportPeriod by remember { mutableStateOf(RideShareFormatter.ExportPeriod.WEEK) }
+
+    val createJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.saveExportBundleToUri(uri, pendingExportPeriod)
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -200,6 +211,13 @@ fun HistoryScreen(
                                 text = "Faturamento real aceito: ${RideShareFormatter.formatBrl(uiState.acceptedTotalFare)} (Líq ${RideShareFormatter.formatBrl(uiState.acceptedNetProfit)})$rateText",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Color(0xFF00E676)
+                            )
+                        }
+                        if (uiState.recentRides.isNotEmpty()) {
+                            Text(
+                                text = "Concluídas p/ Giro Financeiro: ${uiState.completedRides.size} (só Concluída conta como receita confirmada)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF38BDF8)
                             )
                         }
                     }
@@ -353,6 +371,7 @@ fun HistoryScreen(
                             ride = ride,
                             targets = uiState.targets,
                             onAccept = { viewModel.setRideDecision(ride.id, RideDecisionStatus.ACCEPTED) },
+                            onComplete = { viewModel.setRideDecision(ride.id, RideDecisionStatus.COMPLETED) },
                             onReject = { viewModel.setRideDecision(ride.id, RideDecisionStatus.REJECTED) },
                             onShare = {
                                 viewModel.shareText(
@@ -511,6 +530,12 @@ fun HistoryScreen(
                         title = "Exportar para Giro Financeiro (${period.label})",
                         text = json
                     )
+                    showExportSheet = false
+                },
+                onSaveFileBundle = { period ->
+                    pendingExportPeriod = period
+                    val fileName = "giro-pro-nexus-${period.name.lowercase()}.json"
+                    createJsonLauncher.launch(fileName)
                     showExportSheet = false
                 }
             )
@@ -707,6 +732,7 @@ private fun RideHistoryRowCard(
     ride: ParsedRide,
     targets: DriverTargets,
     onAccept: () -> Unit,
+    onComplete: () -> Unit,
     onReject: () -> Unit,
     onShare: () -> Unit,
     onCopyJson: () -> Unit,
@@ -718,6 +744,7 @@ private fun RideHistoryRowCard(
     val timeText = SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR")).format(Date(ride.timestampMillis))
     val mapsUrl = RideShareFormatter.buildGoogleMapsUrl(ride.originAddress, ride.destinationAddress)
     val isAccepted = ride.decisionStatus == RideDecisionStatus.ACCEPTED
+    val isCompleted = ride.decisionStatus == RideDecisionStatus.COMPLETED
     val isRejected = ride.decisionStatus == RideDecisionStatus.REJECTED
 
     Card(
@@ -778,8 +805,11 @@ private fun RideHistoryRowCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Aceita / Recusada decision chips
+            // Aceita / Concluída / Recusada decision chips
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -793,9 +823,26 @@ private fun RideHistoryRowCard(
                             modifier = Modifier.size(16.dp)
                         )
                     },
-                    label = { Text(if (isAccepted) "Aceita" else "Marcar Aceita") },
+                    label = { Text(if (isAccepted) "Aceita" else "Aceitar") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFF00E676),
+                        selectedLabelColor = Color(0xFF0B0F14),
+                        selectedLeadingIconColor = Color(0xFF0B0F14)
+                    )
+                )
+                FilterChip(
+                    selected = isCompleted,
+                    onClick = onComplete,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text(if (isCompleted) "Concluída ✓" else "Concluída") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF38BDF8),
                         selectedLabelColor = Color(0xFF0B0F14),
                         selectedLeadingIconColor = Color(0xFF0B0F14)
                     )
@@ -810,7 +857,7 @@ private fun RideHistoryRowCard(
                             modifier = Modifier.size(16.dp)
                         )
                     },
-                    label = { Text(if (isRejected) "Recusada" else "Marcar Recusada") },
+                    label = { Text(if (isRejected) "Recusada" else "Recusar") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFFFF5252),
                         selectedLabelColor = Color(0xFF0B0F14),

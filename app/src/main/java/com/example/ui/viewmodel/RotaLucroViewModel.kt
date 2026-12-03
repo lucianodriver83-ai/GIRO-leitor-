@@ -43,6 +43,7 @@ import kotlinx.coroutines.withContext
 
 enum class HistoryFilter(val label: String) {
     ALL("Todas"),
+    COMPLETED("Concluídas"),
     ACCEPTED("Aceitas"),
     GOOD("Boas"),
     REJECT("Ruins")
@@ -83,8 +84,12 @@ data class ReaderUiState(
             }
             return when (historyFilter) {
                 HistoryFilter.ALL -> byPlatform
+                HistoryFilter.COMPLETED -> byPlatform.filter {
+                    it.decisionStatus == RideDecisionStatus.COMPLETED
+                }
                 HistoryFilter.ACCEPTED -> byPlatform.filter {
-                    it.decisionStatus == RideDecisionStatus.ACCEPTED
+                    it.decisionStatus == RideDecisionStatus.ACCEPTED ||
+                        it.decisionStatus == RideDecisionStatus.COMPLETED
                 }
                 HistoryFilter.GOOD -> byPlatform.filter {
                     it.verdict == RideVerdict.OTIMA || it.verdict == RideVerdict.BOA
@@ -94,7 +99,13 @@ data class ReaderUiState(
         }
 
     val acceptedRides: List<ParsedRide>
-        get() = recentRides.filter { it.decisionStatus == RideDecisionStatus.ACCEPTED }
+        get() = recentRides.filter {
+            it.decisionStatus == RideDecisionStatus.ACCEPTED ||
+                it.decisionStatus == RideDecisionStatus.COMPLETED
+        }
+
+    val completedRides: List<ParsedRide>
+        get() = recentRides.filter { it.decisionStatus == RideDecisionStatus.COMPLETED }
 
     val rejectedCount: Int
         get() = recentRides.count { it.decisionStatus == RideDecisionStatus.REJECTED }
@@ -332,6 +343,7 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             repository.updateRideDecision(id, status)
             val feedback = when (status) {
                 RideDecisionStatus.ACCEPTED -> "Corrida marcada como Aceita!"
+                RideDecisionStatus.COMPLETED -> "Corrida marcada como Concluída (receita confirmada)!"
                 RideDecisionStatus.REJECTED -> "Corrida marcada como Recusada."
                 RideDecisionStatus.PENDING -> "Status da corrida atualizado."
             }
@@ -387,6 +399,34 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             putExtra(Intent.EXTRA_TEXT, text)
         }
         context.startActivity(Intent.createChooser(intent, title))
+    }
+
+    fun saveExportBundleToUri(
+        uri: Uri,
+        period: RideShareFormatter.ExportPeriod
+    ) {
+        val state = uiState.value
+        val json = RideShareFormatter.toFinancialExportJson(
+            rides = state.recentRides,
+            expenses = state.recentExpenses,
+            targets = state.targets,
+            period = period
+        )
+        viewModelScope.launch {
+            val savedOk = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("OutputStream null")
+                }.isSuccess
+            }
+            if (savedOk) {
+                _messages.emit("Arquivo .json (${period.label}) salvo! Importe no seu Giro Financeiro.")
+            } else {
+                _messages.emit("Não foi possível salvar o arquivo .json.")
+            }
+        }
     }
 
     private data class Quintuple<A, B, C, D, E>(

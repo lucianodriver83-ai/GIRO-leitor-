@@ -47,6 +47,9 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+        <receiver
+            android:name=".service.RideDecisionReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

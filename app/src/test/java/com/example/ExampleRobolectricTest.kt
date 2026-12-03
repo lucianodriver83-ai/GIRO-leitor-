@@ -97,13 +97,17 @@ class ExampleRobolectricTest {
     fun `builds financial export json bundle by period`() {
         val now = System.currentTimeMillis()
         val targets = com.example.domain.DriverTargets()
-        val recentRide = com.example.domain.RideOfferParser.parse(
-            "UberX\nR$ 26,80\n★ 4,90\n1,4 km (4 min)\n8,2 km (18 min)",
+        val pendingRide = com.example.domain.RideOfferParser.parse(
+            "UberX\nR$ 26,80\n★ 4,90\n1,4 km (4 min)\nAv. Paulista, 1000 - Bela Vista\n8,2 km (18 min)\nRua dos Pinheiros, 450 - Pinheiros",
             targets,
             com.example.domain.ReadSource.ACCESSIBILITY
-        )!!.copy(id = 10L, decisionStatus = com.example.domain.RideDecisionStatus.ACCEPTED, timestampMillis = now)
+        )!!.copy(id = 10L, decisionStatus = com.example.domain.RideDecisionStatus.PENDING, timestampMillis = now)
 
-        val oldRide = recentRide.copy(
+        val acceptedRide = pendingRide.copy(decisionStatus = com.example.domain.RideDecisionStatus.ACCEPTED)
+        val completedRide = pendingRide.copy(decisionStatus = com.example.domain.RideDecisionStatus.COMPLETED)
+        val rejectedRide = pendingRide.copy(decisionStatus = com.example.domain.RideDecisionStatus.REJECTED)
+
+        val oldRide = completedRide.copy(
             id = 9L,
             timestampMillis = now - (15L * 24L * 60L * 60L * 1000L)
         )
@@ -116,17 +120,41 @@ class ExampleRobolectricTest {
         )
 
         val weekJson = com.example.domain.RideShareFormatter.toFinancialExportJson(
-            rides = listOf(recentRide, oldRide),
+            rides = listOf(completedRide, oldRide),
             expenses = listOf(expense),
             targets = targets,
             period = com.example.domain.RideShareFormatter.ExportPeriod.WEEK,
             nowMillis = now
         )
         val obj = org.json.JSONObject(weekJson)
-        assertEquals("GiroProNexus", obj.getString("origemApp"))
+        assertEquals("GiroLeitor", obj.getString("origemApp"))
+        assertEquals(2, obj.getInt("versao"))
+        assertEquals("giro-leitor-corridas", obj.getString("formato"))
         assertEquals(1, obj.getJSONArray("corridas").length())
-        assertEquals(10L, obj.getJSONArray("corridas").getJSONObject(0).getLong("id"))
-        assertEquals(1, obj.getJSONArray("gastos").length())
-        org.junit.Assert.assertTrue(obj.getJSONObject("custosConfigurados").has("custoTotalPorKm"))
+
+        val exportedRide = obj.getJSONArray("corridas").getJSONObject(0)
+        val idUnico = exportedRide.getString("idUnico")
+        org.junit.Assert.assertTrue(idUnico.startsWith("gl1-"))
+        assertEquals(24, idUnico.length)
+        assertEquals("CONCLUIDA", exportedRide.getString("situacao"))
+        org.junit.Assert.assertTrue(exportedRide.getBoolean("receitaConfirmada"))
+        assertEquals("Bela Vista", exportedRide.getString("regiao"))
+        org.junit.Assert.assertTrue(Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}""").matches(exportedRide.getString("dataHora")))
+        org.junit.Assert.assertTrue(exportedRide.getString("dataHoraIso").length > 19)
+
+        // idUnico must remain 100% identical across status transitions
+        val pendingObj = org.json.JSONObject(com.example.domain.RideShareFormatter.toJson(pendingRide))
+        val acceptedObj = org.json.JSONObject(com.example.domain.RideShareFormatter.toJson(acceptedRide))
+        val rejectedObj = org.json.JSONObject(com.example.domain.RideShareFormatter.toJson(rejectedRide))
+        assertEquals(idUnico, pendingObj.getString("idUnico"))
+        assertEquals(idUnico, acceptedObj.getString("idUnico"))
+        assertEquals(idUnico, rejectedObj.getString("idUnico"))
+
+        assertEquals("VISUALIZADA", pendingObj.getString("situacao"))
+        org.junit.Assert.assertFalse(pendingObj.getBoolean("receitaConfirmada"))
+        assertEquals("ACEITA", acceptedObj.getString("situacao"))
+        org.junit.Assert.assertFalse(acceptedObj.getBoolean("receitaConfirmada"))
+        assertEquals("RECUSADA", rejectedObj.getString("situacao"))
+        org.junit.Assert.assertFalse(rejectedObj.getBoolean("receitaConfirmada"))
     }
 }

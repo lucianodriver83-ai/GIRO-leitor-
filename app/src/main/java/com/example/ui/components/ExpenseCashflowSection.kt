@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -17,6 +19,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -279,7 +283,9 @@ fun AddExpenseSheetContent(
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ExpenseCategory.entries.forEach { cat ->
@@ -326,7 +332,8 @@ fun AddExpenseSheetContent(
 @Composable
 fun FinancialExportSheetContent(
     onCopyBundle: (RideShareFormatter.ExportPeriod) -> Unit,
-    onShareBundle: (RideShareFormatter.ExportPeriod) -> Unit
+    onShareBundle: (RideShareFormatter.ExportPeriod) -> Unit,
+    onSaveFileBundle: (RideShareFormatter.ExportPeriod) -> Unit = {}
 ) {
     var selectedPeriod by remember { mutableStateOf(RideShareFormatter.ExportPeriod.WEEK) }
 
@@ -349,7 +356,9 @@ fun FinancialExportSheetContent(
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             RideShareFormatter.ExportPeriod.entries.forEach { period ->
@@ -359,6 +368,22 @@ fun FinancialExportSheetContent(
                     label = { Text(period.label) }
                 )
             }
+        }
+
+        Button(
+            onClick = { onSaveFileBundle(selectedPeriod) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("save_file_financial_bundle_button")
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Save,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Salvar arquivo .json (${selectedPeriod.label})")
         }
 
         Row(
@@ -381,7 +406,7 @@ fun FinancialExportSheetContent(
                 Text("Copiar JSON")
             }
 
-            Button(
+            OutlinedButton(
                 onClick = { onShareBundle(selectedPeriod) },
                 modifier = Modifier
                     .weight(1f)
@@ -389,12 +414,12 @@ fun FinancialExportSheetContent(
                     .testTag("share_financial_bundle_button")
             ) {
                 Icon(
-                    imageVector = Icons.Filled.FileDownload,
+                    imageVector = Icons.Filled.Share,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Enviar / Salvar")
+                Text("Enviar")
             }
         }
     }

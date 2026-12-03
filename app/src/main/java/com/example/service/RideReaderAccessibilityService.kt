@@ -28,8 +28,11 @@ class RideReaderAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         serviceInfo = serviceInfo?.apply {
-            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-            notificationTimeout = 120
+            flags = flags or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
+                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+            notificationTimeout = 100
         }
         (application as? RotaLucroApp)?.rideRepository?.setAccessibilityRunning(true)
     }
@@ -42,7 +45,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
         val app = application as? RotaLucroApp ?: return
         val targets = app.rideRepository.cachedTargets
 
-        // Collect all visible application windows (supports tablet split-screen simultaneously!)
+        // Collect all visible application windows & driver offer overlays (supports tablet split-screen + Maps foreground!)
         val candidateRoots = collectVisibleAppRoots()
         if (candidateRoots.isEmpty()) return
 
@@ -54,9 +57,9 @@ class RideReaderAccessibilityService : AccessibilityService() {
             if (windowPkg.isBlank() || windowPkg == packageName) continue
             if (!targets.readAllApps && !isMonitoredDriverPackage(windowPkg)) continue
 
-            // Per-package debounce (150ms) so left and right split-screen apps never block each other
+            // Per-package debounce (120ms) so left and right split-screen apps never block each other
             val prevScan = lastScanByPkg[windowPkg] ?: 0L
-            if (eventNow - prevScan < 150L) continue
+            if (eventNow - prevScan < 120L) continue
             lastScanByPkg[windowPkg] = eventNow
 
             val text = extractNodeText(root)
@@ -85,6 +88,9 @@ class RideReaderAccessibilityService : AccessibilityService() {
                 val now = System.currentTimeMillis()
                 val prev = lastAnalyzedByPlatform[parsed.platform]
                 if (prev != null && prev.first == signature && (now - prev.second) < 25000L) {
+                    continue
+                }
+                if (!OverlayHudManager.tryClaimOfferIfFresh(parsed.platform, signature, now)) {
                     continue
                 }
                 lastAnalyzedByPlatform[parsed.platform] = signature to now
@@ -123,8 +129,11 @@ class RideReaderAccessibilityService : AccessibilityService() {
         }
 
         for (window in windowList) {
-            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
             val root = window.root ?: continue
+            val pkg = root.packageName?.toString().orEmpty()
+            val isRelevantWindow = window.type == AccessibilityWindowInfo.TYPE_APPLICATION ||
+                isMonitoredDriverPackage(pkg)
+            if (!isRelevantWindow) continue
             if (seenWindowIds.add(root.windowId)) {
                 roots.add(root)
             }
@@ -144,13 +153,13 @@ class RideReaderAccessibilityService : AccessibilityService() {
     }
 
     private fun extractNodeText(root: AccessibilityNodeInfo): String {
-        val builder = StringBuilder(256)
+        val builder = StringBuilder(384)
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         queue.add(root to 0)
 
-        while (queue.isNotEmpty() && builder.length < 2000) {
+        while (queue.isNotEmpty() && builder.length < 2800) {
             val (node, depth) = queue.removeFirst()
-            if (depth > 16) continue
+            if (depth > 30) continue
             if (depth > 0 && !node.isVisibleToUser) continue
 
             val text = node.text?.toString()?.trim()

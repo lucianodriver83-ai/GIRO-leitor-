@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -206,6 +207,7 @@ fun LatestRideTelemetryCard(
     onShareClick: () -> Unit,
     onCopyJsonClick: () -> Unit,
     onAcceptClick: () -> Unit = {},
+    onCompleteClick: () -> Unit = {},
     onRejectClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -318,14 +320,16 @@ fun LatestRideTelemetryCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             val isAccepted = ride.decisionStatus == RideDecisionStatus.ACCEPTED
+            val isCompleted = ride.decisionStatus == RideDecisionStatus.COMPLETED
             val isRejected = ride.decisionStatus == RideDecisionStatus.REJECTED
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = onAcceptClick,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
@@ -336,20 +340,38 @@ fun LatestRideTelemetryCard(
                     ),
                     border = BorderStroke(1.5.dp, Color(0xFF00E676))
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (isAccepted) "Aceita ✓" else "Aceita",
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onCompleteClick,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("complete_ride_button"),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (isCompleted) Color(0xFF38BDF8) else Color(0x660B0F14),
+                        contentColor = if (isCompleted) Color(0xFF0B0F14) else Color(0xFF38BDF8)
+                    ),
+                    border = BorderStroke(1.5.dp, Color(0xFF38BDF8))
+                ) {
+                    Text(
+                        text = if (isCompleted) "Concluída ✓" else "Concluída",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 OutlinedButton(
                     onClick = onRejectClick,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
@@ -360,15 +382,11 @@ fun LatestRideTelemetryCard(
                     ),
                     border = BorderStroke(1.5.dp, Color(0xFFFF5252))
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isRejected) "Recusada ✕" else "Recusada",
-                        fontWeight = FontWeight.Bold
+                        text = if (isRejected) "Recusada ✕" else "Recusar",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

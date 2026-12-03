@@ -70,9 +70,18 @@ fun HtmlBridgeScreen(
         val acceptedJson = RideShareFormatter.toJsonArray(accepted)
         val acceptedJs = "window.dispatchEvent(new CustomEvent('giropronexus:accepted_rides', { detail: $acceptedJson }));"
         wv?.evaluateJavascript(acceptedJs, null)
+
+        val bundleJson = RideShareFormatter.toFinancialExportJson(
+            rides = uiState.recentRides,
+            expenses = uiState.recentExpenses,
+            targets = uiState.targets,
+            period = RideShareFormatter.ExportPeriod.ALL
+        )
+        val bundleJs = "window.dispatchEvent(new CustomEvent('giropronexus:bundle', { detail: $bundleJson }));"
+        wv?.evaluateJavascript(bundleJs, null)
     }
 
-    LaunchedEffect(uiState.latestRide?.timestampMillis, uiState.acceptedRides.size) {
+    LaunchedEffect(uiState.latestRide?.timestampMillis, uiState.acceptedRides.size, uiState.recentExpenses.size) {
         dispatchRidesToWebView(webViewRef)
     }
 
@@ -140,7 +149,7 @@ fun HtmlBridgeScreen(
                 )
             }
         } else {
-            val bridge = remember(uiState.latestRide, uiState.recentRides, uiState.acceptedRides) {
+            val bridge = remember(uiState.latestRide, uiState.recentRides, uiState.acceptedRides, uiState.recentExpenses, uiState.targets) {
                 object {
                     @JavascriptInterface
                     fun getLatestRideJson(): String {
@@ -156,6 +165,22 @@ fun HtmlBridgeScreen(
                     @JavascriptInterface
                     fun getAcceptedRidesJson(): String {
                         return RideShareFormatter.toJsonArray(uiState.acceptedRides)
+                    }
+
+                    @JavascriptInterface
+                    fun getFinancialBundleJson(daysBack: Int): String {
+                        val period = when (daysBack) {
+                            1 -> RideShareFormatter.ExportPeriod.TODAY
+                            7 -> RideShareFormatter.ExportPeriod.WEEK
+                            30 -> RideShareFormatter.ExportPeriod.MONTH
+                            else -> RideShareFormatter.ExportPeriod.ALL
+                        }
+                        return RideShareFormatter.toFinancialExportJson(
+                            rides = uiState.recentRides,
+                            expenses = uiState.recentExpenses,
+                            targets = uiState.targets,
+                            period = period
+                        )
                     }
                 }
             }

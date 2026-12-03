@@ -178,6 +178,33 @@ object RideNotificationHelper {
             .setAutoCancel(true)
             .setContentIntent(openPending)
 
+        if (ride.id > 0L) {
+            val acceptPending = PendingIntent.getBroadcast(
+                context,
+                notifId * 10 + 4,
+                RideDecisionReceiver.createIntent(
+                    context = context,
+                    rideId = ride.id,
+                    notifId = notifId,
+                    decision = com.example.domain.RideDecisionStatus.ACCEPTED
+                ),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val rejectPending = PendingIntent.getBroadcast(
+                context,
+                notifId * 10 + 5,
+                RideDecisionReceiver.createIntent(
+                    context = context,
+                    rideId = ride.id,
+                    notifId = notifId,
+                    decision = com.example.domain.RideDecisionStatus.REJECTED
+                ),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Aceitar", acceptPending)
+            builder.addAction(0, "Recusar", rejectPending)
+        }
+
         val mapsUrl = RideShareFormatter.buildGoogleMapsUrl(ride.originAddress, ride.destinationAddress)
         if (mapsUrl != null) {
             val mapsIntent = Intent(Intent.ACTION_VIEW, Uri.parse(mapsUrl)).apply {
@@ -190,9 +217,9 @@ object RideNotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.addAction(0, "Ver no Maps", mapsPending)
+        } else {
+            builder.addAction(0, "Compartilhar", sharePending)
         }
-
-        builder.addAction(0, "Compartilhar", sharePending)
 
         NotificationManagerCompat.from(context).notify(notifId, builder.build())
     }

@@ -62,11 +62,30 @@ object OverlayHudManager {
     private var windowManager: WindowManager? = null
     private val activeSlots = linkedMapOf<RidePlatform, OverlaySlot>()
     private val dismissedSignaturesByPlatform = ConcurrentHashMap<RidePlatform, String>()
+    private val recentRecordedByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
 
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
 
     fun buildRideSignature(ride: ParsedRide): String {
         return "${ride.platform.name}|${ride.totalFare}|${ride.totalKm}|${ride.totalMinutes}|${ride.destinationAddress}"
+    }
+
+    /**
+     * Prevents AccessibilityService and ScreenCaptureService (if both are active)
+     * from recording duplicate rides or firing double notifications within 25 seconds.
+     */
+    fun tryClaimOfferIfFresh(
+        platform: RidePlatform,
+        signature: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (signature.isEmpty()) return true
+        val prev = recentRecordedByPlatform[platform]
+        if (prev != null && prev.first == signature && (nowMillis - prev.second) < 25000L) {
+            return false
+        }
+        recentRecordedByPlatform[platform] = signature to nowMillis
+        return true
     }
 
     fun shouldSkipForDismissedOffer(signature: String): Boolean {
@@ -129,6 +148,13 @@ object OverlayHudManager {
                 refreshBestOfferBadges()
                 mainHandler.postDelayed(dismissTask, autoDismissMillis)
             } catch (_: Exception) {
+                if (forceShow) {
+                    Toast.makeText(
+                        appContext,
+                        "Card bloqueado pelo sistema. No Xiaomi/Poco ative 'Exibir pop-ups em 2º plano' em Info do App.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
@@ -236,7 +262,9 @@ object OverlayHudManager {
             widthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START

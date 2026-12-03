@@ -3,10 +3,13 @@ package com.example.domain
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 object RideOfferParser {
@@ -362,7 +365,29 @@ object RideShareFormatter {
     private val ptBr = Locale("pt", "BR")
     private val brlFormat: NumberFormat = NumberFormat.getCurrencyInstance(ptBr)
     private val timeFormat = SimpleDateFormat("dd/MM HH:mm", ptBr)
-    private val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", ptBr)
+    private val isoLocalFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+
+    private fun formatLocalIsoWithOffset(millis: Long): String {
+        val base = isoLocalFormat.format(Date(millis))
+        val offsetMillis = TimeZone.getDefault().getOffset(millis)
+        if (offsetMillis == 0) return "${base}Z"
+        val sign = if (offsetMillis >= 0) "+" else "-"
+        val totalMinutes = abs(offsetMillis) / 60000
+        val hours = totalMinutes / 60
+        val minutes = totalMinutes % 60
+        return String.format(Locale.US, "%s%s%02d:%02d", base, sign, hours, minutes)
+    }
+
+    fun buildStableRideId(ride: ParsedRide): String {
+        val platformKey = ride.platform.displayName.uppercase(Locale.ROOT)
+        val valorStr = String.format(Locale.US, "%.2f", round2(ride.totalFare))
+        val kmStr = String.format(Locale.US, "%.2f", round2(ride.totalKm))
+        val payload = "$platformKey|${ride.timestampMillis}|$valorStr|$kmStr"
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(payload.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }.take(20)
+        return "gl1-$hex"
+    }
 
     fun formatBrl(value: Double): String = brlFormat.format(value)
 
@@ -416,29 +441,40 @@ object RideShareFormatter {
     }
 
     fun toJson(ride: ParsedRide): String {
+        val isCompleted = ride.decisionStatus == RideDecisionStatus.COMPLETED
+        val isAcceptedOrCompleted = ride.decisionStatus == RideDecisionStatus.ACCEPTED || isCompleted
+        val regionName = RideAnalytics.extractRegionName(ride.originAddress)
+            .ifBlank { RideAnalytics.extractRegionName(ride.destinationAddress) }
+
         return JSONObject().apply {
-            put("id", ride.id)
+            put("idUnico", buildStableRideId(ride))
+            put("situacao", ride.decisionStatus.exportSituacao)
+            put("receitaConfirmada", isCompleted && ride.totalFare > 0.0)
+            put("dataHora", isoLocalFormat.format(Date(ride.timestampMillis)))
+            put("dataHoraIso", formatLocalIsoWithOffset(ride.timestampMillis))
             put("app", ride.platform.displayName)
-            put("veredito", ride.verdict.label)
-            put("statusDecisao", ride.decisionStatus.label)
-            put("aceita", ride.decisionStatus == RideDecisionStatus.ACCEPTED)
             put("valorBruto", round2(ride.totalFare))
-            put("bonus", round2(ride.bonusBrl))
-            put("custoEstimado", round2(ride.estimatedCost))
-            put("lucroLiquido", round2(ride.netProfit))
             put("kmTotal", round2(ride.totalKm))
-            put("kmDeslocamento", round2(ride.pickupKm))
-            put("kmViagem", round2(ride.tripKm))
             put("minutosTotal", ride.totalMinutes)
+            put("regiao", regionName)
+            put("origemEndereco", ride.originAddress)
+            put("destinoEndereco", ride.destinationAddress)
+            // Legacy compatibility fields
+            put("id", ride.id)
+            put("statusDecisao", ride.decisionStatus.label)
+            put("aceita", isAcceptedOrCompleted)
+            put("bonus", round2(ride.bonusBrl))
             put("rsPorKm", round2(ride.rsPerKm))
             put("rsPorHora", round2(ride.rsPerHour))
             put("rsPorMinuto", round2(ride.rsPerMin))
             put("liquidoPorKm", round2(ride.netRsPerKm))
+            put("lucroLiquido", round2(ride.netProfit))
+            put("custoEstimado", round2(ride.estimatedCost))
+            put("kmDeslocamento", round2(ride.pickupKm))
+            put("kmViagem", round2(ride.tripKm))
             put("notaPassageiro", ride.passengerRating?.let { round2(it) } ?: JSONObject.NULL)
-            put("origemEndereco", ride.originAddress)
-            put("destinoEndereco", ride.destinationAddress)
+            put("veredito", ride.verdict.label)
             put("origem", ride.source.label)
-            put("dataHora", isoFormat.format(Date(ride.timestampMillis)))
         }.toString(2)
     }
 
@@ -504,7 +540,7 @@ object RideShareFormatter {
             expensesArr.put(
                 JSONObject().apply {
                     put("id", exp.id)
-                    put("dataHora", isoFormat.format(Date(exp.timestampMillis)))
+                    put("dataHora", isoLocalFormat.format(Date(exp.timestampMillis)))
                     put("categoria", exp.category.label)
                     put("valor", round2(exp.amountBrl))
                     put("observacao", exp.note)
@@ -521,12 +557,13 @@ object RideShareFormatter {
         }
 
         return JSONObject().apply {
-            put("origemApp", "GiroProNexus")
-            put("versao", 1)
+            put("origemApp", "GiroLeitor")
+            put("versao", 2)
+            put("formato", "giro-leitor-corridas")
+            put("exportadoEm", formatLocalIsoWithOffset(nowMillis))
             put("periodo", period.label)
-            put("exportadoEm", isoFormat.format(Date(nowMillis)))
-            put("custosConfigurados", costsObj)
             put("corridas", ridesArr)
+            put("custosConfigurados", costsObj)
             put("gastos", expensesArr)
         }.toString(2)
     }

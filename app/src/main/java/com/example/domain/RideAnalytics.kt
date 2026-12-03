@@ -194,7 +194,9 @@ object RideAnalytics {
         var monthRideCost = 0.0
 
         for (ride in rides) {
-            if (ride.decisionStatus != RideDecisionStatus.ACCEPTED) continue
+            if (ride.decisionStatus != RideDecisionStatus.ACCEPTED &&
+                ride.decisionStatus != RideDecisionStatus.COMPLETED
+            ) continue
             itemCal.timeInMillis = ride.timestampMillis
             val y = itemCal.get(Calendar.YEAR)
             val m = itemCal.get(Calendar.MONTH)

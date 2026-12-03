@@ -64,10 +64,11 @@ enum class RatingStatus {
     UNKNOWN
 }
 
-enum class RideDecisionStatus(val label: String) {
-    PENDING("Pendente"),
-    ACCEPTED("Aceita"),
-    REJECTED("Recusada")
+enum class RideDecisionStatus(val label: String, val exportSituacao: String) {
+    PENDING("Visualizada", "VISUALIZADA"),
+    ACCEPTED("Aceita", "ACEITA"),
+    COMPLETED("Concluída", "CONCLUIDA"),
+    REJECTED("Recusada", "RECUSADA")
 }
 
 enum class ExpenseCategory(val label: String) {
