@@ -174,11 +174,22 @@ data class ParsedRide(
     val destinationAddress: String = "",
     val passengerRating: Double? = null,
     val decisionStatus: RideDecisionStatus = RideDecisionStatus.PENDING,
+    val isFareUncertain: Boolean = false,
+    val hasIncompleteData: Boolean = false,
     val timestampMillis: Long = System.currentTimeMillis()
 ) {
-    val totalFare: Double get() = fareBrl + bonusBrl
+    val totalFare: Double get() = if (isFareUncertain) 0.0 else fareBrl + bonusBrl
     val hasRouteAddresses: Boolean get() = originAddress.isNotBlank() || destinationAddress.isNotBlank()
 }
+
+data class OfferDiagnosticRecord(
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val packageName: String = "",
+    val source: ReadSource = ReadSource.ACCESSIBILITY,
+    val platform: RidePlatform = RidePlatform.GENERIC,
+    val rawText: String,
+    val parsedRide: ParsedRide? = null
+)
 
 data class HourlyEarningsStat(
     val hourOfDay: Int,

@@ -440,4 +440,189 @@ class RideOfferParserTest {
         assertNull(RideOfferParser.parse(regionalAppOffer, defaultTargets.copy(readAllApps = false), ReadSource.ACCESSIBILITY))
         assertNotNull(RideOfferParser.parse(regionalAppOffer, defaultTargets.copy(readAllApps = true), ReadSource.ACCESSIBILITY))
     }
+
+    @Test
+    fun provesExactMathFormulasOrderOfDurationsAndNoiseExclusion() {
+        // Total = 40,00; pickup = 2,0 km (4 min); trip = 14,0 km (1 h 16 min = 76 min)
+        // totalKm = 16,0 km; totalMinutes = 80 min (1.3333 h)
+        // R$/km = 40 / 16 = 2.50
+        // Líquido = 40 - (16 * 0.75) = 28.00
+        // R$/hora = 40 / (80 / 60) = 30.00
+        val customTargets = defaultTargets.copy(
+            useDetailedExpenseCalc = false,
+            costPerKm = 0.75,
+            includePickupInCalc = true
+        )
+        val sample = """
+            UberX
+            Saldo do dia: R$ 310,00
+            Velocidade 78 km/h
+            R$ 40,00
+            R$ 3,10/km
+            2,0 km (4 min) até embarque
+            Av. Paulista, 1000 - Bela Vista
+            14,0 km (1 h 16 min) viagem
+            Aeroporto de Congonhas - Vila Congonhas
+            Aceitar
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(sample, customTargets, ReadSource.ACCESSIBILITY)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(40.00, parsed.totalFare, 0.001)
+        assertEquals(2.0, parsed.pickupKm, 0.001)
+        assertEquals(14.0, parsed.tripKm, 0.001)
+        assertEquals(16.0, parsed.totalKm, 0.001)
+        assertEquals(4, parsed.pickupMinutes)
+        assertEquals(76, parsed.tripMinutes)
+        assertEquals(80, parsed.totalMinutes)
+        assertEquals(2.50, parsed.rsPerKm, 0.001)
+        assertEquals(12.00, parsed.estimatedCost, 0.001)
+        assertEquals(28.00, parsed.netProfit, 0.001)
+        assertEquals(30.00, parsed.rsPerHour, 0.01)
+        assertEquals(false, parsed.hasIncompleteData)
+        assertEquals(false, parsed.isFareUncertain)
+    }
+
+    @Test
+    fun flagsDadosIncompletosWhenOnlyOneDistanceOrTimePairAppears() {
+        val singlePairOffer = """
+            99Pop
+            R$ 24,00
+            8,0 km (20 min)
+            Av. Paulista, 1000 - Bela Vista
+            Rua Augusta, 900 - Consolação
+            Aceitar
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(singlePairOffer, defaultTargets, ReadSource.ACCESSIBILITY)
+        assertNotNull(parsed)
+        parsed!!
+        assertTrue(parsed.hasIncompleteData)
+        assertEquals(0.0, parsed.pickupKm, 0.001)
+        assertEquals(8.0, parsed.tripKm, 0.001)
+        assertEquals(20, parsed.totalMinutes)
+    }
+
+    @Test
+    fun indriveIgnoresCounterOfferButtonsAndMarksUncertainWhenAmbiguous() {
+        // Case 1: Passenger main offer R$ 22,00 above + counter-offer buttons below (higher values R$ 25, R$ 28, R$ 31)
+        val clearInDriveOffer = """
+            inDrive
+            R$ 22,00
+            ★ 4,90
+            1,5 km (4 min)
+            Av. Brasil, 200 - Jardim América
+            6,5 km (16 min)
+            Rua Vergueiro, 1500 - Vila Mariana
+            Ofereça sua tarifa
+            R$ 25
+            R$ 28
+            R$ 31
+        """.trimIndent()
+        val parsedClear = RideOfferParser.parse(clearInDriveOffer, defaultTargets, ReadSource.ACCESSIBILITY)
+        assertNotNull(parsedClear)
+        parsedClear!!
+        assertEquals(RidePlatform.INDRIVE, parsedClear.platform)
+        assertEquals(false, parsedClear.isFareUncertain)
+        assertEquals(22.00, parsedClear.totalFare, 0.01)
+
+        // Case 2: Explicit "Aceitar por R$ 23,50" with horizontal counter-offer chip bar
+        val chipBarInDrive = """
+            inDrive
+            1,2 km (4 min)
+            Centro
+            7,8 km (16 min)
+            Pinheiros
+            R$ 26,00  R$ 28,00  R$ 30,00
+            Aceitar por R$ 23,50
+        """.trimIndent()
+        val parsedChips = RideOfferParser.parse(chipBarInDrive, defaultTargets, ReadSource.SCREEN_SHARE)
+        assertNotNull(parsedChips)
+        parsedChips!!
+        assertEquals(false, parsedChips.isFareUncertain)
+        assertEquals(23.50, parsedChips.totalFare, 0.01)
+
+        // Case 3: Ambiguous conflicting primary values on inDrive -> "valor incerto", no math computed
+        val ambiguousInDrive = """
+            inDrive
+            R$ 21,00
+            R$ 31,00
+            1,5 km (4 min)
+            Av. Brasil, 200 - Jardim América
+            6,5 km (16 min)
+            Rua Vergueiro, 1500 - Vila Mariana
+            Aceitar
+        """.trimIndent()
+        val parsedUncertain = RideOfferParser.parse(ambiguousInDrive, defaultTargets, ReadSource.ACCESSIBILITY)
+        assertNotNull(parsedUncertain)
+        parsedUncertain!!
+        assertTrue(parsedUncertain.isFareUncertain)
+        assertEquals(0.0, parsedUncertain.totalFare, 0.001)
+        assertEquals(0.0, parsedUncertain.rsPerKm, 0.001)
+        assertEquals(0.0, parsedUncertain.rsPerHour, 0.001)
+        assertEquals(0.0, parsedUncertain.netProfit, 0.001)
+    }
+
+    @Test
+    fun nineNineIgnoresPromoBonusGoalAndDailyBalanceBanners() {
+        val ninetyNineWithPromos = """
+            99Pop
+            Saldo do dia: R$ 192,40
+            Promoção da semana: ganhe + R$ 65,00 extra em 10 corridas
+            Meta diária: R$ 280,00
+            Bônus R$ 45,00
+            Ganhe até R$ 80,00
+            R$ 19,50
+            ★ 4,88
+            1,5 km (4 min)
+            Moema
+            6,5 km (16 min)
+            Itaim Bibi
+            Aceitar
+        """.trimIndent()
+        val parsed = RideOfferParser.parse(ninetyNineWithPromos, defaultTargets, ReadSource.ACCESSIBILITY)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.NINE_NINE, parsed.platform)
+        assertEquals(19.50, parsed.totalFare, 0.01)
+        assertEquals(0.0, parsed.bonusBrl, 0.01)
+
+        // Ride-specific bonus "+ R$ 4,00 dinâmico" counts while promo banner is ignored
+        val ninetyNineRideBonus = """
+            99Pop
+            Ganhe extra + R$ 50,00 no desafio
+            R$ 19,50
+            + R$ 4,00 dinâmico
+            1,5 km (4 min)
+            Moema
+            6,5 km (16 min)
+            Itaim Bibi
+            Aceitar
+        """.trimIndent()
+        val parsedWithRideBonus = RideOfferParser.parse(ninetyNineRideBonus, defaultTargets, ReadSource.ACCESSIBILITY)
+        assertNotNull(parsedWithRideBonus)
+        parsedWithRideBonus!!
+        assertEquals(23.50, parsedWithRideBonus.totalFare, 0.01)
+        assertEquals(4.00, parsedWithRideBonus.bonusBrl, 0.01)
+    }
+
+    @Test
+    fun buildsDiagnosticTextPreservingRawOrderAndExtractedFields() {
+        val raw = "inDrive\nR$ 24,00\n1,5 km (5 min)\nCentro\n6,5 km (15 min)\nPinheiros\nOfereça sua tarifa\nR$ 27"
+        val parsed = RideOfferParser.parse(raw, defaultTargets, ReadSource.ACCESSIBILITY, packageName = "sinet.startup.inDriver")!!
+        val diag = com.example.domain.OfferDiagnosticRecord(
+            packageName = "sinet.startup.inDriver",
+            source = ReadSource.ACCESSIBILITY,
+            platform = RidePlatform.INDRIVE,
+            rawText = raw,
+            parsedRide = parsed
+        )
+        val formatted = RideShareFormatter.buildDiagnosticText(diag, parsed)!!
+        assertTrue(formatted.contains("sinet.startup.inDriver"))
+        assertTrue(formatted.contains("Km embarque: 1,50 km"))
+        assertTrue(formatted.contains("Km viagem: 6,50 km"))
+        assertTrue(formatted.contains("Minutos totais: 20 min"))
+        assertTrue(formatted.contains(raw))
+    }
 }

@@ -74,7 +74,8 @@ data class ReaderUiState(
     val platformStats: List<PlatformComparisonStat> = emptyList(),
     val regionStats: List<RegionEarningsStat> = emptyList(),
     val recentExpenses: List<ExpenseEntry> = emptyList(),
-    val cashflowSummary: FinanceCashflowSummary = FinanceCashflowSummary()
+    val cashflowSummary: FinanceCashflowSummary = FinanceCashflowSummary(),
+    val lastDiagnostic: com.example.domain.OfferDiagnosticRecord? = null
 ) {
     val filteredRides: List<ParsedRide>
         get() {
@@ -157,9 +158,10 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
     private val filterTuple = combine(
         _isScanningImage,
         _historyFilter,
-        _platformFilter
-    ) { scanning, histFilter, platFilter ->
-        Triple(scanning, histFilter, platFilter)
+        _platformFilter,
+        repository.lastDiagnostic
+    ) { scanning, histFilter, platFilter, diagnostic ->
+        Quintuple(scanning, histFilter, platFilter, diagnostic, Unit)
     }
 
     private data class AnalyticsBundle(
@@ -218,7 +220,8 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             platformStats = analytics.platforms,
             regionStats = analytics.regions,
             recentExpenses = expenses,
-            cashflowSummary = analytics.cashflow
+            cashflowSummary = analytics.cashflow,
+            lastDiagnostic = uiFlags.fourth
         )
     }.stateIn(
         scope = viewModelScope,
@@ -277,10 +280,19 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
             if (parsed == null) {
+                repository.recordRawOfferDiagnostic(
+                    com.example.domain.OfferDiagnosticRecord(
+                        packageName = "manual_paste",
+                        source = ReadSource.MANUAL_PASTE,
+                        platform = RidePlatform.fromPackageOrText(null, rawText),
+                        rawText = rawText.trim().take(4000),
+                        parsedRide = null
+                    )
+                )
                 _messages.emit("Não encontrei valor (R$) e distância (km/m) válidos no texto.")
                 return@launch
             }
-            val saved = repository.recordRide(parsed)
+            val saved = repository.recordRide(parsed, packageName = "manual_paste")
             RideNotificationHelper.showRideAlertNotification(getApplication(), saved)
             if (showOverlayIfPossible && OverlayHudManager.canDrawOverlays(getApplication())) {
                 OverlayHudManager.showRide(
@@ -290,7 +302,12 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
                     forceShow = true
                 )
             }
-            _messages.emit("${saved.platform.displayName}: ${RideShareFormatter.formatBrl(saved.rsPerKm)}/km • ${RideShareFormatter.formatBrl(saved.rsPerHour)}/h")
+            val summaryMsg = if (saved.isFareUncertain) {
+                "${saved.platform.displayName}: Valor incerto na tela"
+            } else {
+                "${saved.platform.displayName}: ${RideShareFormatter.formatBrl(saved.rsPerKm)}/km • ${RideShareFormatter.formatBrl(saved.rsPerHour)}/h"
+            }
+            _messages.emit(summaryMsg)
         }
     }
 
@@ -314,10 +331,19 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
                 if (parsed == null) {
+                    repository.recordRawOfferDiagnostic(
+                        com.example.domain.OfferDiagnosticRecord(
+                            packageName = "photo_ocr",
+                            source = ReadSource.PHOTO_OCR,
+                            platform = RidePlatform.fromPackageOrText(null, ocrText),
+                            rawText = ocrText.trim().take(4000),
+                            parsedRide = null
+                        )
+                    )
                     _messages.emit("OCR leu o print, mas faltou R$ ou km/m da oferta.")
                     return@launch
                 }
-                val saved = repository.recordRide(parsed)
+                val saved = repository.recordRide(parsed, packageName = "photo_ocr")
                 RideNotificationHelper.showRideAlertNotification(getApplication(), saved)
                 if (targets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(getApplication())) {
                     OverlayHudManager.showRide(
@@ -327,7 +353,12 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
                         forceShow = true
                     )
                 }
-                _messages.emit("Print lido: ${RideShareFormatter.formatBrl(saved.rsPerKm)}/km (${saved.verdict.label})")
+                val photoMsg = if (saved.isFareUncertain) {
+                    "Print lido: Valor incerto na tela"
+                } else {
+                    "Print lido: ${RideShareFormatter.formatBrl(saved.rsPerKm)}/km (${saved.verdict.label})"
+                }
+                _messages.emit(photoMsg)
             } finally {
                 _isScanningImage.value = false
             }
@@ -475,6 +506,25 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _messages.emit(feedback)
         }
+    }
+
+    fun copyLastOfferDiagnostic() {
+        val state = uiState.value
+        val diagnosticText = RideShareFormatter.buildDiagnosticText(
+            diagnostic = state.lastDiagnostic,
+            fallbackRide = state.latestRide
+        )
+        if (diagnosticText == null) {
+            viewModelScope.launch {
+                _messages.emit("Nenhuma oferta lida ainda para copiar.")
+            }
+            return
+        }
+        copyToClipboard(
+            label = "Giro Leitor Diagnóstico",
+            content = diagnosticText,
+            feedback = "Texto cru e cálculo da última oferta copiados!"
+        )
     }
 
     fun shareText(context: Context, title: String, text: String) {

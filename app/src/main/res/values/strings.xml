@@ -5,7 +5,7 @@
     <string name="notification_channel_capture_name">Captura e Leitura de Tela</string>
     <string name="notification_channel_capture_desc">Mantém o compartilhamento e leitura de tela ativos durante o turno.</string>
     <string name="notification_channel_alert_name">Alertas de Corrida</string>
-    <string name="notification_channel_alert_desc">Exibe R$/km, R$/hora e veredito da corrida lida.</string>
+    <string name="notification_channel_alert_desc">Registra cada corrida silenciosamente na barra com origem, destino e Ver no Maps.</string>
     <string name="hero_banner_desc">Painel de telemetria Giro Leitor</string>
     <string name="nav_reader">Leitor</string>
     <string name="nav_history">Histórico</string>

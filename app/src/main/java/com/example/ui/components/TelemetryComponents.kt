@@ -235,9 +235,13 @@ fun LatestRideTelemetryCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Bruto ${RideShareFormatter.formatBrl(ride.totalFare)}",
+                        text = if (ride.isFareUncertain) {
+                            "Valor incerto"
+                        } else {
+                            "Bruto ${RideShareFormatter.formatBrl(ride.totalFare)}"
+                        },
                         style = MaterialTheme.typography.displaySmall,
-                        color = Color.White
+                        color = if (ride.isFareUncertain) Color(0xFFFFD600) else Color.White
                     )
                 }
                 Row(
@@ -251,7 +255,32 @@ fun LatestRideTelemetryCard(
                             modifier = Modifier.testTag("passenger_rating_badge")
                         )
                     }
-                    VerdictBadge(verdict = ride.verdict)
+                    if (!ride.isFareUncertain) {
+                        VerdictBadge(verdict = ride.verdict)
+                    }
+                }
+            }
+
+            if (ride.isFareUncertain || ride.hasIncompleteData) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    color = Color(0x33FFD600),
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, Color(0xFFFFD600)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ride_warning_banner")
+                ) {
+                    Text(
+                        text = when {
+                            ride.isFareUncertain -> "⚠ Valor incerto: vários valores de oferta na tela. Cálculo bloqueado para evitar erro."
+                            else -> "⚠ Dados incompletos: apenas 1 trecho de distância/tempo apareceu na tela."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFFFE57F),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
                 }
             }
 
@@ -263,15 +292,15 @@ fun LatestRideTelemetryCard(
             ) {
                 TelemetryMetricTile(
                     label = "GANHO / KM",
-                    value = "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km",
-                    subtext = "Líq: ${RideShareFormatter.formatBrl(ride.netRsPerKm)}/km",
+                    value = if (ride.isFareUncertain) "Valor incerto" else "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km",
+                    subtext = if (ride.isFareUncertain) "Sem cálculo" else "Líq: ${RideShareFormatter.formatBrl(ride.netRsPerKm)}/km",
                     accent = accent,
                     modifier = Modifier.weight(1f)
                 )
                 TelemetryMetricTile(
                     label = "GANHO / HORA",
-                    value = "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
-                    subtext = "${RideShareFormatter.formatBrl(ride.rsPerMin)}/min",
+                    value = if (ride.isFareUncertain) "—" else "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
+                    subtext = if (ride.isFareUncertain) "Sem cálculo" else "${RideShareFormatter.formatBrl(ride.rsPerMin)}/min",
                     accent = accent,
                     modifier = Modifier.weight(1f)
                 )
@@ -292,9 +321,9 @@ fun LatestRideTelemetryCard(
                 ) {
                     Column {
                         Text(
-                            text = "Distância / Tempo",
+                            text = if (ride.hasIncompleteData) "Distância / Tempo (dados incompletos)" else "Distância / Tempo",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF94A3B8)
+                            color = if (ride.hasIncompleteData) Color(0xFFFFD600) else Color(0xFF94A3B8)
                         )
                         Text(
                             text = "${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min",
@@ -304,12 +333,12 @@ fun LatestRideTelemetryCard(
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "Líquido (-${RideShareFormatter.formatBrl(ride.estimatedCost)} desp)",
+                            text = if (ride.isFareUncertain) "Líquido" else "Líquido (-${RideShareFormatter.formatBrl(ride.estimatedCost)} desp)",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF94A3B8)
                         )
                         Text(
-                            text = RideShareFormatter.formatBrl(ride.netProfit),
+                            text = if (ride.isFareUncertain) "Valor incerto" else RideShareFormatter.formatBrl(ride.netProfit),
                             style = MaterialTheme.typography.titleMedium,
                             color = accent
                         )

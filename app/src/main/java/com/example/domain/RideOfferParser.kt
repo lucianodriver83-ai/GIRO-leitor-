@@ -15,22 +15,63 @@ import kotlin.math.roundToInt
 object RideOfferParser {
 
     // Matches: R$ 24,50 | R $ 24,50 | R$24.50 | + R$ 4,00 | R$ 15 | OCR RS 24,50 (excludes rate strings like R$ 2,10/km or R$ 45/h)
-    private val currencyRegex = Regex("""(\+\s*)?(?:R\s*[${'$'}S]|\bR[S\$])\s*(\d{1,4}(?:[.,]\d{1,2})?)(?!\s*/\s*(?:km|h|hora|min|m)\b)""", RegexOption.IGNORE_CASE)
-
-    // Fallback currency without R$ if near ride context (manual paste / photo OCR only)
-    private val standaloneDecimalBrlRegex = Regex("""\b(\d{1,3},\d{2})\b(?!\s*/\s*(?:km|h|hora|min|m)\b)""")
-
-    // Matches: 1,8 km | 12.4 km | 850 m | 450 metros (excludes speed like 60 km/h)
-    private val distanceRegex = Regex("""(\d{1,4}(?:[.,]\d{1,2})?)\s*(km|m|metros?)\b(?!\s*/\s*h\b)""", RegexOption.IGNORE_CASE)
-
-    // Matches: 1 h 15 min | 1h05 | 22 min | 4 mins | 15 minutos
-    private val hourMinRegex = Regex("""(\d{1,2})\s*h(?:oras?)?\s*(?:(\d{1,2})\s*(?:min|m)?)?""", RegexOption.IGNORE_CASE)
-    private val minutesRegex = Regex("""(\d{1,3})\s*(?:min(?:uto)?s?)\b""", RegexOption.IGNORE_CASE)
-
-    private val walletOrSummaryNoiseRegex = Regex(
-        """\b(hoje|saldo|ganhos?\s+(?:de\s+hoje|do\s+dia|da\s+semana|semanais|mensais|totais)|meus\s+ganhos|ver\s+ganhos|carteira|faturado|meta\s+(?:di[áa]ria|semanal|de\s+hoje)|semanal|repasse|total\s+do\s+dia|[úu]ltima\s+viagem|estimativa\s+de\s+ganhos)\b""",
+    private val currencyRegex = Regex(
+        """(\+\s*)?(?:R\s*[${'$'}S]|\bR[S\$])\s*(\d{1,4}(?:[.,]\d{1,2})?)(?!\s*(?:/|por\s+)\s*(?:km|h|hora|min|m)\b)""",
         RegexOption.IGNORE_CASE
     )
+
+    // Fallback currency without R$ if near ride context
+    private val standaloneDecimalBrlRegex = Regex(
+        """\b(\d{1,3},\d{2})\b(?!\s*(?:/|por\s+)\s*(?:km|h|hora|min|m)\b)"""
+    )
+
+    // Matches: 1,8 km | 12.4 km | 850 m | 450 metros (excludes speed like 60 km/h)
+    private val distanceRegex = Regex(
+        """(\d{1,4}(?:[.,]\d{1,2})?)\s*(km|m|metros?)\b(?!\s*/\s*h\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Single left-to-right regex for durations so pickup & trip minutes always preserve text order
+    private val combinedDurationRegex = Regex(
+        """(?<!/)(?:(\d{1,2})\s*h(?:(oras?)\s*(?:(\d{1,2})\s*(?:min|m)?)?|\s*(\d{1,2})\s*(?:min|m)?)|(\d{1,3})\s*(?:min(?:uto)?s?)\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val walletOrSummaryNoiseRegex = Regex(
+        """\b(hoje|saldo(?:\s+do\s+dia)?|ganhos?\s+(?:de\s+hoje|do\s+dia|da\s+semana|semanais|mensais|totais)|meus\s+ganhos|ver\s+ganhos|carteira|faturado|meta\s+(?:di[áa]ria|semanal|de\s+hoje)|semanal|repasse|total\s+do\s+dia|[úu]ltima\s+viagem|estimativa\s+de\s+ganhos)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // 99 / Uber promo banners, bonus challenges, goals, and "ganhe / extra" banners
+    private val promoBannerNoiseRegex = Regex(
+        """\b(promo[çc][ãa]o|promo[çc][õo]es|ganhe|extra|extras|desafio|campanha|alcance|incentivo|meta|metas|garantido|pr[êe]mio|recompensa|complete\s+\d+|fa[çc]a\s+\d+|em\s+\d+\s+(?:corridas|viagens)|por\s+\d+\s+(?:corridas|viagens)|b[ôo]nus\s+(?:de\s+hoje|do\s+dia|semanal|da\s+semana|progressivo|meta|campanha))\b|at[ée]\s+R\s*[${'$'}S]""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Ride-specific bonus cues that indicate a "+ R$ X" belongs to THIS specific ride
+    private val rideSpecificBonusCueRegex = Regex(
+        """\b(din[âa]mico|adicional|tarifa|pico|multiplicador|desta\s+corrida|nesta\s+corrida|da\s+corrida|corrida|viagem|entrega|coleta)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // inDrive counter-offer section headers and button labels
+    private val inDriveCounterOfferHeaderRegex = Regex(
+        """\b(ofere[çc]a(?:\s+(?:sua\s+tarifa|outro|um\s+valor|mais))?|sua\s+tarifa|outras?\s+tarifas?|contraproposta|propor(?:\s+(?:valor|tarifa))?|fazer\s+oferta|enviar\s+oferta|enviar\s+proposta|sugerir(?:\s+valor)?|alterar\s+(?:valor|pre[çc]o))\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val inDriveCounterOfferLinePrefixRegex = Regex(
+        """^\s*(?:ofere[çc]a|ofertar|propor|sugerir)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val explicitMainOfferLineRegex = Regex(
+        """\b(aceitar(?:\s+por)?|oferta\s+do\s+passageiro|valor\s+da\s+(?:corrida|oferta)|tarifa\s+(?:do\s+passageiro|oferecida)|pre[çc]o\s+oferecido|ganho\s+estimado)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val standaloneCurrencyOnlyLineRegex = Regex(
+        """^\s*(?:R\s*[${'$'}S]|\bR[S\$])\s*\d{1,4}(?:[.,]\d{1,2})?\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val navNoiseRegex = Regex(
         """\b(km/h|velocidade|vire à|rotatória|radar|bateria)\b""",
         RegexOption.IGNORE_CASE
@@ -79,6 +120,18 @@ object RideOfferParser {
         RegexOption.IGNORE_CASE
     )
 
+    private val standaloneWalletOrPromoLabelRegex = Regex(
+        """^(hoje|saldo(?:\s+do\s+dia)?|ganhos|meus\s+ganhos|carteira|total\s+do\s+dia|faturado|promo[çc][ãa]o|b[ôo]nus|meta|desafio|ganhe(?:\s+at[ée])?|extra)\s*:?$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private data class FareCandidate(
+        val value: Double,
+        val lineIndex: Int,
+        val lineText: String,
+        val isExplicitMainOffer: Boolean
+    )
+
     fun parse(
         rawText: String,
         targets: DriverTargets,
@@ -89,36 +142,6 @@ object RideOfferParser {
         if (cleaned.length < 4) return null
 
         val platform = RidePlatform.fromPackageOrText(packageName, cleaned)
-
-        val lines = cleaned.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        val standaloneWalletLabelRegex = Regex("""^(hoje|saldo|ganhos|meus ganhos|carteira|total do dia|faturado)\s*:?$""", RegexOption.IGNORE_CASE)
-        val filteredFareLines = mutableListOf<String>()
-        var skipNextWalletAmount = false
-        for (line in lines) {
-            if (standaloneWalletLabelRegex.matches(line)) {
-                skipNextWalletAmount = true
-                continue
-            }
-            if (walletOrSummaryNoiseRegex.containsMatchIn(line)) {
-                skipNextWalletAmount = false
-                continue
-            }
-            if (skipNextWalletAmount && currencyRegex.matches(line)) {
-                skipNextWalletAmount = false
-                continue
-            }
-            skipNextWalletAmount = false
-            filteredFareLines.add(line)
-        }
-        val fareSourceText = filteredFareLines
-            .joinToString("\n")
-            .ifBlank { cleaned }
-
-        val distanceSourceText = lines
-            .filterNot { walletOrSummaryNoiseRegex.containsMatchIn(it) || navNoiseRegex.containsMatchIn(it) }
-            .joinToString("\n")
-            .ifBlank { cleaned }
-
         val isAutomaticSource = source == ReadSource.ACCESSIBILITY || source == ReadSource.SCREEN_SHARE
         if (isAutomaticSource) {
             if (platform == RidePlatform.GENERIC && !targets.readAllApps) return null
@@ -126,39 +149,159 @@ object RideOfferParser {
             if (completedOrSummaryNoiseRegex.containsMatchIn(cleaned)) return null
         }
 
+        val lines = cleaned.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+        // Strip wallet summaries, 99 promo/bonus/goal banners, and 2-line banner labels
+        val cleanNonNoiseLines = mutableListOf<String>()
+        var skipNextNoiseAmount = false
+        for (line in lines) {
+            if (standaloneWalletOrPromoLabelRegex.matches(line)) {
+                skipNextNoiseAmount = true
+                continue
+            }
+            if (walletOrSummaryNoiseRegex.containsMatchIn(line) || promoBannerNoiseRegex.containsMatchIn(line)) {
+                skipNextNoiseAmount = false
+                continue
+            }
+            // Standalone "Bônus R$ 40,00" (without + sign tied to ride fare) is promo noise
+            val hasBonusWord = Regex("""\bb[ôo]nus\b""", RegexOption.IGNORE_CASE).containsMatchIn(line)
+            if (hasBonusWord && !line.contains("+")) {
+                skipNextNoiseAmount = false
+                continue
+            }
+            if (skipNextNoiseAmount && (currencyRegex.matches(line) || standaloneDecimalBrlRegex.matches(line))) {
+                skipNextNoiseAmount = false
+                continue
+            }
+            skipNextNoiseAmount = false
+            cleanNonNoiseLines.add(line)
+        }
+
+        // Merge split "R$\n25,80" accessibility nodes in preserved line list so line-by-line analysis is accurate
+        val mergedFareLines = mutableListOf<String>()
+        var i = 0
+        while (i < cleanNonNoiseLines.size) {
+            val current = cleanNonNoiseLines[i]
+            val isBareCurrencySymbol = current.matches(Regex("""^(?:\+\s*)?(?:R\s*[${'$'}S]|R[S\$])$""", RegexOption.IGNORE_CASE))
+            val next = cleanNonNoiseLines.getOrNull(i + 1)
+            if (isBareCurrencySymbol && next != null && next.matches(Regex("""^\d{1,4}(?:[.,]\d{1,2})?$"""))) {
+                mergedFareLines.add("$current $next")
+                i += 2
+            } else {
+                mergedFareLines.add(current)
+                i++
+            }
+        }
+
+        // Filter out inDrive counter-offer sections/chip rows while keeping explicit "Aceitar por R$ X" anchors
+        val fareLinesForExtraction = filterCounterOfferLines(mergedFareLines, platform)
+
+        val distanceSourceText = lines
+            .filterNot {
+                walletOrSummaryNoiseRegex.containsMatchIn(it) ||
+                    promoBannerNoiseRegex.containsMatchIn(it) ||
+                    navNoiseRegex.containsMatchIn(it)
+            }
+            .joinToString("\n")
+            .ifBlank { cleaned }
+
         val hasExplicitOfferAction = explicitOfferTriggerRegex.containsMatchIn(cleaned)
 
         // 1. Extract monetary amounts
-        val currencyMatches = currencyRegex.findAll(fareSourceText).toList()
-        val hasExplicitCurrency = currencyMatches.isNotEmpty()
-        var mainFare = 0.0
-        var bonusFare = 0.0
+        val regularCandidates = mutableListOf<FareCandidate>()
+        val bonusAmounts = mutableListOf<Double>()
 
-        if (hasExplicitCurrency) {
-            val regularAmounts = mutableListOf<Double>()
-            val bonusAmounts = mutableListOf<Double>()
-            for (m in currencyMatches) {
+        fareLinesForExtraction.forEachIndexed { idx, line ->
+            val matches = currencyRegex.findAll(line).toList()
+            val regularOnLine = mutableListOf<Double>()
+            val bonusOnLine = mutableListOf<Double>()
+            val isExplicitLine = explicitMainOfferLineRegex.containsMatchIn(line)
+
+            for (m in matches) {
                 val isBonus = m.groupValues[1].contains("+")
                 val value = parsePtNumber(m.groupValues[2]) ?: continue
                 if (value <= 0.0 || value > 5000.0) continue
-                if (isBonus) bonusAmounts.add(value) else regularAmounts.add(value)
+                if (isBonus) {
+                    bonusOnLine.add(value)
+                } else {
+                    regularOnLine.add(value)
+                }
             }
-            mainFare = regularAmounts.maxOrNull() ?: bonusAmounts.firstOrNull() ?: 0.0
-            bonusFare = if (regularAmounts.isNotEmpty()) bonusAmounts.sum() else 0.0
+
+            for (valReg in regularOnLine) {
+                regularCandidates.add(
+                    FareCandidate(
+                        value = valReg,
+                        lineIndex = idx,
+                        lineText = line,
+                        isExplicitMainOffer = isExplicitLine
+                    )
+                )
+            }
+
+            if (bonusOnLine.isNotEmpty()) {
+                val bonusTiedToThisRide = regularOnLine.isNotEmpty() || rideSpecificBonusCueRegex.containsMatchIn(line)
+                if (bonusTiedToThisRide) {
+                    bonusAmounts.addAll(bonusOnLine)
+                }
+            }
+        }
+
+        val hasExplicitCurrency = regularCandidates.isNotEmpty() || bonusAmounts.isNotEmpty()
+        var mainFare = 0.0
+        var bonusFare = 0.0
+        var isFareUncertain = false
+
+        if (hasExplicitCurrency) {
+            val explicitMainCandidates = regularCandidates.filter { it.isExplicitMainOffer }
+            val distinctExplicit = explicitMainCandidates.map { round2(it.value) }.distinct()
+            val distinctRegular = regularCandidates.map { round2(it.value) }.distinct()
+
+            when {
+                distinctExplicit.size == 1 -> {
+                    mainFare = explicitMainCandidates.first().value
+                    bonusFare = bonusAmounts.sum()
+                }
+                distinctExplicit.size > 1 -> {
+                    isFareUncertain = true
+                }
+                distinctRegular.size == 1 -> {
+                    mainFare = regularCandidates.first().value
+                    bonusFare = bonusAmounts.sum()
+                }
+                distinctRegular.size > 1 -> {
+                    if (platform == RidePlatform.INDRIVE) {
+                        // Multiple unlabelled values in the primary area -> do not guess a wrong fare
+                        isFareUncertain = true
+                    } else {
+                        // Use topmost regular value rather than blindly taking maxOrNull()
+                        mainFare = regularCandidates.first().value
+                        bonusFare = bonusAmounts.sum()
+                    }
+                }
+                else -> {
+                    // Only ride-specific + bonus remained without a base fare
+                    mainFare = bonusAmounts.firstOrNull() ?: 0.0
+                }
+            }
         } else if (!isAutomaticSource || hasExplicitOfferAction) {
+            val fareSourceText = fareLinesForExtraction.joinToString("\n")
             val minFallback = if (isAutomaticSource) 6.0 else 4.0
             val fallbackValues = standaloneDecimalBrlRegex.findAll(fareSourceText)
                 .mapNotNull { parsePtNumber(it.groupValues[1]) }
                 .filter { it in minFallback..2000.0 }
                 .toList()
-            if (fallbackValues.isNotEmpty()) {
-                mainFare = fallbackValues.maxOrNull() ?: 0.0
+            val distinctFallback = fallbackValues.map { round2(it) }.distinct()
+            if (distinctFallback.size > 1 && platform == RidePlatform.INDRIVE) {
+                isFareUncertain = true
+            } else if (fallbackValues.isNotEmpty()) {
+                mainFare = fallbackValues.first()
             }
         }
 
-        if (mainFare <= 0.0) return null
+        if (!isFareUncertain && mainFare <= 0.0) return null
 
-        // 2. Extract distances in km
+        // 2. Extract distances in km (first pair = pickup, second pair = trip)
         val distancesKm = distanceRegex.findAll(distanceSourceText).mapNotNull { match ->
             val rawNum = parsePtNumber(match.groupValues[1]) ?: return@mapNotNull null
             val unit = match.groupValues[2].lowercase()
@@ -184,23 +327,25 @@ object RideOfferParser {
             tripKm.coerceAtLeast(0.1)
         }
 
-        // 3. Extract durations in minutes
+        // 3. Extract durations in minutes in strict text order (first = pickup, second = trip)
         val durationsMin = mutableListOf<Int>()
-        val textWithoutHourBlocks = hourMinRegex.replace(cleaned) { match ->
-            val hours = match.groupValues[1].toIntOrNull() ?: 0
-            val mins = match.groupValues[2].toIntOrNull() ?: 0
-            val total = hours * 60 + mins
+        combinedDurationRegex.findAll(distanceSourceText).forEach { match ->
+            val hoursStr = match.groupValues[1]
+            val minsOnlyStr = match.groupValues[5]
+            val total = if (hoursStr.isNotEmpty()) {
+                val hours = hoursStr.toIntOrNull() ?: 0
+                val mins = match.groupValues[3].ifEmpty { match.groupValues[4] }.toIntOrNull() ?: 0
+                hours * 60 + mins
+            } else {
+                minsOnlyStr.toIntOrNull() ?: 0
+            }
             if (total in 1..600) {
                 durationsMin.add(total)
             }
-            " "
         }
-        minutesRegex.findAll(textWithoutHourBlocks).forEach { match ->
-            val mins = match.groupValues[1].toIntOrNull()
-            if (mins != null && mins in 1..600) {
-                durationsMin.add(mins)
-            }
-        }
+
+        // If only 1 pair (distance or duration) appears, mark "dados incompletos" rather than silently assuming 0 pickup
+        val hasIncompleteData = distancesKm.size < 2 || durationsMin.size < 2
 
         val pickupMinutes: Int
         val tripMinutes: Int
@@ -231,8 +376,7 @@ object RideOfferParser {
         // 5. Extract Passenger Rating (1.00..5.00)
         val passengerRating = extractPassengerRating(lines)
 
-        // 6. For automatic background readers (Accessibility / Screen Share), only trigger on real incoming offers
-        // with clear ride parameters: known ride app + fare + km + (origin & destination OR explicit offer card + route/pickup+trip).
+        // 6. For automatic background readers, only trigger on genuine incoming offers
         if (isAutomaticSource) {
             val looksLikeActiveTripOrNav = activeTripOrNavigationNoiseRegex.containsMatchIn(cleaned)
             if (looksLikeActiveTripOrNav && !hasExplicitOfferAction) {
@@ -252,22 +396,26 @@ object RideOfferParser {
             }
         }
 
-        val totalFare = mainFare + bonusFare
-        val rsPerKm = totalFare / effectiveKm
-        val rsPerHour = totalFare / (effectiveMinutes / 60.0)
-        val rsPerMin = totalFare / effectiveMinutes
-        val estimatedCost = effectiveKm * targets.effectiveCostPerKm
-        val netProfit = totalFare - estimatedCost
-        val netRsPerKm = netProfit / effectiveKm
-        val netRsPerHour = netProfit / (effectiveMinutes / 60.0)
+        val totalFare = if (isFareUncertain) 0.0 else (mainFare + bonusFare)
+        val rsPerKm = if (isFareUncertain) 0.0 else (totalFare / effectiveKm)
+        val rsPerHour = if (isFareUncertain) 0.0 else (totalFare / (effectiveMinutes / 60.0))
+        val rsPerMin = if (isFareUncertain) 0.0 else (totalFare / effectiveMinutes)
+        val estimatedCost = if (isFareUncertain) 0.0 else (effectiveKm * targets.effectiveCostPerKm)
+        val netProfit = if (isFareUncertain) 0.0 else (totalFare - estimatedCost)
+        val netRsPerKm = if (isFareUncertain) 0.0 else (netProfit / effectiveKm)
+        val netRsPerHour = if (isFareUncertain) 0.0 else (netProfit / (effectiveMinutes / 60.0))
 
-        val verdict = evaluateVerdict(rsPerKm, rsPerHour, targets, passengerRating)
+        val verdict = if (isFareUncertain) {
+            RideVerdict.ATENCAO
+        } else {
+            evaluateVerdict(rsPerKm, rsPerHour, targets, passengerRating)
+        }
 
         return ParsedRide(
-            rawText = cleaned.take(600),
+            rawText = cleaned.take(4000),
             platform = platform,
-            fareBrl = mainFare,
-            bonusBrl = bonusFare,
+            fareBrl = if (isFareUncertain) 0.0 else mainFare,
+            bonusBrl = if (isFareUncertain) 0.0 else bonusFare,
             pickupKm = pickupKm,
             tripKm = tripKm,
             pickupMinutes = pickupMinutes,
@@ -285,8 +433,63 @@ object RideOfferParser {
             source = source,
             originAddress = originAddress,
             destinationAddress = destinationAddress,
-            passengerRating = passengerRating
+            passengerRating = passengerRating,
+            isFareUncertain = isFareUncertain,
+            hasIncompleteData = hasIncompleteData
         )
+    }
+
+    private fun filterCounterOfferLines(
+        lines: List<String>,
+        platform: RidePlatform
+    ): List<String> {
+        // Pre-identify trailing currency-only counter-offer chips after distances on inDrive
+        val firstDistanceIdx = lines.indexOfFirst { distanceRegex.containsMatchIn(it) }
+        var inCounterOfferZone = false
+        val prelimKept = mutableListOf<Pair<Int, String>>()
+
+        for ((idx, line) in lines.withIndex()) {
+            val isExplicitAcceptLine = explicitMainOfferLineRegex.containsMatchIn(line)
+            val regularMatchesOnLine = currencyRegex.findAll(line).count { !it.groupValues[1].contains("+") }
+
+            // Any single line containing 2+ regular currency values (e.g. "R$ 24  R$ 26  R$ 28") is a counter-offer pill row
+            if (regularMatchesOnLine >= 2 && !isExplicitAcceptLine) {
+                if (platform == RidePlatform.INDRIVE) {
+                    inCounterOfferZone = true
+                }
+                continue
+            }
+
+            if (platform == RidePlatform.INDRIVE) {
+                if (inDriveCounterOfferHeaderRegex.containsMatchIn(line) ||
+                    inDriveCounterOfferLinePrefixRegex.containsMatchIn(line)
+                ) {
+                    inCounterOfferZone = true
+                    if (!isExplicitAcceptLine) continue
+                }
+                if (inCounterOfferZone && !isExplicitAcceptLine) {
+                    continue
+                }
+            }
+            prelimKept.add(idx to line)
+        }
+
+        if (platform == RidePlatform.INDRIVE && firstDistanceIdx >= 0) {
+            val hasFareAboveDistance = prelimKept.any { (idx, text) ->
+                idx < firstDistanceIdx && currencyRegex.containsMatchIn(text)
+            }
+            val trailingCurrencyOnlyLines = prelimKept.filter { (idx, text) ->
+                idx > firstDistanceIdx &&
+                    !explicitMainOfferLineRegex.containsMatchIn(text) &&
+                    standaloneCurrencyOnlyLineRegex.matches(text)
+            }
+            if (hasFareAboveDistance && trailingCurrencyOnlyLines.size >= 2) {
+                val dropIndices = trailingCurrencyOnlyLines.map { it.first }.toHashSet()
+                return prelimKept.filterNot { it.first in dropIndices }.map { it.second }
+            }
+        }
+
+        return prelimKept.map { it.second }
     }
 
     internal fun extractPassengerRating(lines: List<String>): Double? {
@@ -347,7 +550,7 @@ object RideOfferParser {
                 continue
             }
             // Skip pure distance/time lines like "1,4 km (4 min) até embarque"
-            val isPureMetricLine = (distanceRegex.containsMatchIn(line) || minutesRegex.containsMatchIn(line) || hourMinRegex.containsMatchIn(line)) &&
+            val isPureMetricLine = (distanceRegex.containsMatchIn(line) || combinedDurationRegex.containsMatchIn(line)) &&
                 !streetPrefixRegex.containsMatchIn(line) &&
                 !line.contains(" - ")
             if (isPureMetricLine) {
@@ -365,6 +568,8 @@ object RideOfferParser {
             }
             if (navNoiseRegex.containsMatchIn(line) ||
                 walletOrSummaryNoiseRegex.containsMatchIn(line) ||
+                promoBannerNoiseRegex.containsMatchIn(line) ||
+                inDriveCounterOfferHeaderRegex.containsMatchIn(line) ||
                 activeTripOrNavigationNoiseRegex.containsMatchIn(line) ||
                 idleMapNoiseRegex.containsMatchIn(line) ||
                 completedOrSummaryNoiseRegex.containsMatchIn(line)
@@ -452,6 +657,20 @@ object RideOfferParser {
         } else {
             ride.tripMinutes.coerceAtLeast(1)
         }
+        if (ride.isFareUncertain) {
+            return ride.copy(
+                totalKm = effectiveKm,
+                totalMinutes = effectiveMinutes,
+                rsPerKm = 0.0,
+                rsPerHour = 0.0,
+                rsPerMin = 0.0,
+                estimatedCost = 0.0,
+                netProfit = 0.0,
+                netRsPerKm = 0.0,
+                netRsPerHour = 0.0,
+                verdict = RideVerdict.ATENCAO
+            )
+        }
         val totalFare = ride.totalFare
         val rsPerKm = totalFare / effectiveKm
         val rsPerHour = totalFare / (effectiveMinutes / 60.0)
@@ -473,6 +692,8 @@ object RideOfferParser {
             verdict = evaluateVerdict(rsPerKm, rsPerHour, targets, ride.passengerRating)
         )
     }
+
+    private fun round2(v: Double): Double = (v * 100.0).roundToInt() / 100.0
 
     private fun parsePtNumber(raw: String): Double? {
         val normalized = raw.trim().replace(",", ".")
@@ -533,6 +754,60 @@ object RideShareFormatter {
         }
     }
 
+    fun buildDiagnosticText(
+        diagnostic: OfferDiagnosticRecord?,
+        fallbackRide: ParsedRide?
+    ): String? {
+        val resolvedRaw = diagnostic?.rawText?.takeIf { it.isNotBlank() }
+            ?: fallbackRide?.rawText?.takeIf { it.isNotBlank() }
+            ?: return null
+        val ride = diagnostic?.parsedRide ?: fallbackRide
+        val appName = diagnostic?.platform?.displayName ?: ride?.platform?.displayName ?: "Desconhecido"
+        val sourceLabel = diagnostic?.source?.label ?: ride?.source?.label ?: "Desconhecida"
+        val pkg = diagnostic?.packageName?.takeIf { it.isNotBlank() } ?: "N/A"
+        val timeText = timeFormat.format(Date(diagnostic?.timestampMillis ?: ride?.timestampMillis ?: System.currentTimeMillis()))
+
+        return buildString {
+            appendLine("=== DIAGNÓSTICO GIRO LEITOR ===")
+            appendLine("Data/Hora: $timeText")
+            appendLine("Aplicativo: $appName (pacote: $pkg)")
+            appendLine("Origem da leitura: $sourceLabel")
+            if (ride != null) {
+                val statusFlags = buildList {
+                    if (ride.isFareUncertain) add("VALOR INCERTO")
+                    if (ride.hasIncompleteData) add("DADOS INCOMPLETOS")
+                    if (isEmpty()) add("COMPLETO (${ride.verdict.label})")
+                }.joinToString(" | ")
+                appendLine("Status leitura: $statusFlags")
+                appendLine()
+                appendLine("--- O QUE FOI CALCULADO ---")
+                if (ride.isFareUncertain) {
+                    appendLine("Valor: VALOR INCERTO (não calculado)")
+                } else {
+                    appendLine("Valor oferta: ${formatBrl(ride.fareBrl)} | Bônus: ${formatBrl(ride.bonusBrl)} | Total: ${formatBrl(ride.totalFare)}")
+                }
+                appendLine("Km embarque: ${formatDecimal(ride.pickupKm, 2)} km")
+                appendLine("Km viagem: ${formatDecimal(ride.tripKm, 2)} km")
+                appendLine("Km total considerado: ${formatDecimal(ride.totalKm, 2)} km")
+                appendLine("Minutos embarque: ${ride.pickupMinutes} min")
+                appendLine("Minutos viagem: ${ride.tripMinutes} min")
+                appendLine("Minutos totais: ${ride.totalMinutes} min")
+                if (!ride.isFareUncertain) {
+                    appendLine("R$/km: ${formatBrl(ride.rsPerKm)}/km")
+                    appendLine("R$/hora: ${formatBrl(ride.rsPerHour)}/h")
+                    appendLine("Líquido: ${formatBrl(ride.netProfit)} (-${formatBrl(ride.estimatedCost)} desp)")
+                }
+                if (ride.originAddress.isNotBlank()) appendLine("Origem detectada: ${ride.originAddress}")
+                if (ride.destinationAddress.isNotBlank()) appendLine("Destino detectado: ${ride.destinationAddress}")
+            } else {
+                appendLine("Status leitura: NÃO CALCULADO (faltou valor ou distância clara)")
+            }
+            appendLine()
+            appendLine("--- TEXTO CRU LIDO DA TELA (NA ORDEM) ---")
+            append(resolvedRaw)
+        }
+    }
+
     fun toShareSummary(ride: ParsedRide): String {
         return buildString {
             val decisionSuffix = if (ride.decisionStatus != RideDecisionStatus.PENDING) {
@@ -541,9 +816,16 @@ object RideShareFormatter {
                 ""
             }
             appendLine("Giro Leitor • ${ride.platform.displayName} [${ride.verdict.label}$decisionSuffix]")
-            appendLine("Valor: ${formatBrl(ride.totalFare)} | Líq: ${formatBrl(ride.netProfit)}")
-            appendLine("Ganho/km: ${formatBrl(ride.rsPerKm)}/km")
-            appendLine("Ganho/hora: ${formatBrl(ride.rsPerHour)}/h (${formatBrl(ride.rsPerMin)}/min)")
+            if (ride.isFareUncertain) {
+                appendLine("Valor: Valor incerto (cálculo bloqueado)")
+            } else {
+                appendLine("Valor: ${formatBrl(ride.totalFare)} | Líq: ${formatBrl(ride.netProfit)}")
+                appendLine("Ganho/km: ${formatBrl(ride.rsPerKm)}/km")
+                appendLine("Ganho/hora: ${formatBrl(ride.rsPerHour)}/h (${formatBrl(ride.rsPerMin)}/min)")
+            }
+            if (ride.hasIncompleteData) {
+                appendLine("Aviso: Dados incompletos (somente 1 trecho km/tempo)")
+            }
             append("Rota: ${formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min")
             ride.passengerRating?.let { rating ->
                 append(" • Nota ★ ${formatDecimal(rating, 2)}")

@@ -154,6 +154,21 @@ class RideReaderAccessibilityService : AccessibilityService() {
     ): Boolean {
         var matchedAny = false
         for ((windowPkg, extractedText) in windowPayloads) {
+            if (isMonitoredDriverPackage(windowPkg) &&
+                extractedText.contains("R$", ignoreCase = true) &&
+                (extractedText.contains("km", ignoreCase = true) || extractedText.contains("min", ignoreCase = true))
+            ) {
+                app.rideRepository.recordRawOfferDiagnostic(
+                    com.example.domain.OfferDiagnosticRecord(
+                        timestampMillis = System.currentTimeMillis(),
+                        packageName = windowPkg,
+                        source = ReadSource.ACCESSIBILITY,
+                        platform = RidePlatform.fromPackageOrText(windowPkg, extractedText),
+                        rawText = extractedText.trim().take(4000),
+                        parsedRide = null
+                    )
+                )
+            }
             val parsed = RideOfferParser.parse(
                 rawText = extractedText,
                 targets = freshTargets,
@@ -177,7 +192,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
             }
             lastAnalyzedByPlatform[parsed.platform] = signature to now
 
-            val saved = app.rideRepository.recordRide(parsed)
+            val saved = app.rideRepository.recordRide(parsed, packageName = windowPkg)
             if (freshTargets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(this@RideReaderAccessibilityService)) {
                 OverlayHudManager.showRide(
                     context = this@RideReaderAccessibilityService,

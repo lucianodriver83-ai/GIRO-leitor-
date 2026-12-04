@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [RideScanEntity::class, ExpenseEntity::class], version = 5, exportSchema = false)
+@Database(entities = [RideScanEntity::class, ExpenseEntity::class], version = 6, exportSchema = false)
 abstract class RideScanDatabase : RoomDatabase() {
     abstract fun rideScanDao(): RideScanDao
     abstract fun expenseDao(): ExpenseDao
@@ -43,6 +43,13 @@ abstract class RideScanDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ride_scans ADD COLUMN isFareUncertain INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ride_scans ADD COLUMN hasIncompleteData INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): RideScanDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -50,7 +57,7 @@ abstract class RideScanDatabase : RoomDatabase() {
                     RideScanDatabase::class.java,
                     "rotalucro_scans.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -48,6 +48,9 @@ class RideRepository(
     private val _latestRide = MutableStateFlow<ParsedRide?>(null)
     val latestRide: StateFlow<ParsedRide?> = _latestRide.asStateFlow()
 
+    private val _lastDiagnostic = MutableStateFlow<com.example.domain.OfferDiagnosticRecord?>(null)
+    val lastDiagnostic: StateFlow<com.example.domain.OfferDiagnosticRecord?> = _lastDiagnostic.asStateFlow()
+
     private val _isAccessibilityRunning = MutableStateFlow(false)
     val isAccessibilityRunning: StateFlow<Boolean> = _isAccessibilityRunning.asStateFlow()
 
@@ -74,12 +77,24 @@ class RideRepository(
         settingsStore.saveCustomOverlayPosition(x, y)
     }
 
-    suspend fun recordRide(ride: ParsedRide): ParsedRide {
+    suspend fun recordRide(ride: ParsedRide, packageName: String = ""): ParsedRide {
         val insertedId = dao.insertScan(RideScanEntity.fromDomain(ride))
         val saved = ride.copy(id = insertedId)
         _latestRide.value = saved
+        _lastDiagnostic.value = com.example.domain.OfferDiagnosticRecord(
+            timestampMillis = saved.timestampMillis,
+            packageName = packageName,
+            source = saved.source,
+            platform = saved.platform,
+            rawText = saved.rawText,
+            parsedRide = saved
+        )
         refreshTodayAcceptedGross()
         return saved
+    }
+
+    fun recordRawOfferDiagnostic(record: com.example.domain.OfferDiagnosticRecord) {
+        _lastDiagnostic.value = record
     }
 
     suspend fun updateRideDecision(id: Long, status: RideDecisionStatus) {

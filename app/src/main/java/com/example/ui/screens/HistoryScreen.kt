@@ -767,10 +767,21 @@ private fun RideHistoryRowCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${RideShareFormatter.formatBrl(ride.totalFare)}  (${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min)",
+                        text = if (ride.isFareUncertain) {
+                            "Valor incerto  (${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min)"
+                        } else {
+                            "${RideShareFormatter.formatBrl(ride.totalFare)}  (${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min)"
+                        },
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = if (ride.isFareUncertain) Color(0xFFFFD600) else MaterialTheme.colorScheme.onSurface
                     )
+                    if (ride.hasIncompleteData || ride.isFareUncertain) {
+                        Text(
+                            text = if (ride.isFareUncertain) "Valor incerto (não calculado)" else "Dados incompletos",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFFD600)
+                        )
+                    }
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -779,7 +790,9 @@ private fun RideHistoryRowCard(
                     ride.passengerRating?.let { rating ->
                         PassengerRatingBadge(rating = rating, targets = targets)
                     }
-                    VerdictBadge(verdict = ride.verdict)
+                    if (!ride.isFareUncertain) {
+                        VerdictBadge(verdict = ride.verdict)
+                    }
                 }
             }
 
@@ -874,21 +887,29 @@ private fun RideHistoryRowCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = accent
-                    )
-                    Text(
-                        text = "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = accent
-                    )
-                    Text(
-                        text = "Líq ${RideShareFormatter.formatBrl(ride.netProfit)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (ride.isFareUncertain) {
+                        Text(
+                            text = "Valor incerto",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color(0xFFFFD600)
+                        )
+                    } else {
+                        Text(
+                            text = "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = accent
+                        )
+                        Text(
+                            text = "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = accent
+                        )
+                        Text(
+                            text = "Líq ${RideShareFormatter.formatBrl(ride.netProfit)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 Row {

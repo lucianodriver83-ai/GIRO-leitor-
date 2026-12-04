@@ -231,7 +231,27 @@ class ExampleRobolectricTest {
             .performScrollToNode(hasTestTag("edit_daily_goal_button"))
         composeTestRule.onNodeWithTag("edit_daily_goal_button").assertIsDisplayed()
 
-        // Check floating pill remaining goal formatting
+        // Check floating pill remaining goal formatting & 40dp bubble percentage formatting
+        assertEquals(
+            "40%",
+            com.example.service.OverlayHudManager.buildFloatingBubbleText(
+                isReadingActive = true,
+                isShiftPaused = false,
+                showDailyGoal = true,
+                dailyGoalBrl = 250.0,
+                todayAcceptedGross = 100.0
+            )
+        )
+        assertEquals(
+            "⏸",
+            com.example.service.OverlayHudManager.buildFloatingBubbleText(
+                isReadingActive = false,
+                isShiftPaused = true,
+                showDailyGoal = true,
+                dailyGoalBrl = 250.0,
+                todayAcceptedGross = 100.0
+            )
+        )
         assertEquals(
             "● GIRO • Falta R$ 150",
             com.example.service.OverlayHudManager.buildFloatingPillText(
@@ -252,6 +272,63 @@ class ExampleRobolectricTest {
                 todayAcceptedGross = 260.0
             )
         )
+    }
+
+    @Test
+    fun `notification channel uses low importance silent ride_alert_v2 and deletes legacy channel`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val legacyChannel = android.app.NotificationChannel(
+            com.example.service.RideNotificationHelper.CHANNEL_ALERT_LEGACY,
+            "Legacy",
+            android.app.NotificationManager.IMPORTANCE_HIGH
+        )
+        manager.createNotificationChannel(legacyChannel)
+
+        com.example.service.RideNotificationHelper.createNotificationChannels(context)
+
+        assertEquals(null, manager.getNotificationChannel(com.example.service.RideNotificationHelper.CHANNEL_ALERT_LEGACY))
+        val v2Channel = manager.getNotificationChannel(com.example.service.RideNotificationHelper.CHANNEL_ALERT)
+        org.junit.Assert.assertNotNull(v2Channel)
+        assertEquals(android.app.NotificationManager.IMPORTANCE_LOW, v2Channel!!.importance)
+        assertEquals(null, v2Channel.sound)
+        org.junit.Assert.assertFalse(v2Channel.shouldVibrate())
+    }
+
+    @Test
+    fun `diagnostic copy button in settings copies raw text and extracted calculations`() {
+        composeTestRule.waitForIdle()
+
+        // Simulate a ride offer so diagnostic data exists
+        composeTestRule.onNodeWithTag("reader_list").performScrollToNode(hasTestTag("paste_offer_button"))
+        composeTestRule.onNodeWithTag("paste_offer_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("UberX Boa").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("calculate_manual_offer_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5000L) {
+            runCatching {
+                composeTestRule.onNodeWithTag("reader_list")
+                    .performScrollToNode(androidx.compose.ui.test.hasText("ÓTIMA"))
+                true
+            }.getOrDefault(false)
+        }
+
+        // Open Settings & click diagnostic copy button
+        composeTestRule.onNodeWithTag("nav_settings_tab").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("copy_last_raw_offer_button"))
+        composeTestRule.onNodeWithTag("copy_last_raw_offer_button").performClick()
+        composeTestRule.waitForIdle()
+
+        val clipboard = ApplicationProvider.getApplicationContext<Context>()
+            .getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        org.junit.Assert.assertTrue(copied.contains("DIAGNÓSTICO GIRO LEITOR"))
+        org.junit.Assert.assertTrue(copied.contains("Km embarque:"))
+        org.junit.Assert.assertTrue(copied.contains("Km viagem:"))
+        org.junit.Assert.assertTrue(copied.contains("UberX"))
     }
 }
 

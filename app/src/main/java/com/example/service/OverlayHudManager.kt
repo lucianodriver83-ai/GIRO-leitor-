@@ -70,6 +70,7 @@ object OverlayHudManager {
     private var floatingBtnParams: WindowManager.LayoutParams? = null
     private var floatingBtnX: Int? = null
     private var floatingBtnY: Int? = null
+    private var floatingPillExpanded: Boolean = false
     private var floatingReadingActive: Boolean = false
     private var floatingScreenShareRunning: Boolean = false
     private var floatingShiftPaused: Boolean = false
@@ -170,6 +171,7 @@ object OverlayHudManager {
                     createdAt = System.currentTimeMillis()
                 )
                 refreshBestOfferBadges()
+                syncFloatingBubbleVisibilityForCards()
                 mainHandler.postDelayed(dismissTask, autoDismissMillis)
             } catch (_: Exception) {
                 if (forceShow) {
@@ -251,16 +253,9 @@ object OverlayHudManager {
             windowManager = wm
 
             val existing = floatingBtnView
-            if (existing != null && existing.isAttachedToWindow) {
-                styleFloatingPill(
-                    context = appContext,
-                    pill = existing,
-                    isReadingActive = isReadingActive,
-                    isShiftPaused = isShiftPaused,
-                    showDailyGoal = showDailyGoal,
-                    dailyGoalBrl = dailyGoalBrl,
-                    todayAcceptedGross = todayAcceptedGross
-                )
+            val existingParams = floatingBtnParams
+            if (existing != null && existing.isAttachedToWindow && existingParams != null) {
+                applyFloatingButtonAppearance(appContext, wm, existing, existingParams)
                 return@post
             } else if (existing != null) {
                 floatingBtnView = null
@@ -280,14 +275,11 @@ object OverlayHudManager {
                 WindowManager.LayoutParams.TYPE_PHONE
             }
 
-            val defaultStartX = if (showDailyGoal && dailyGoalBrl > 0.0) {
-                (screenWidth - dp(appContext, 190)).coerceAtLeast(dp(appContext, 12))
-            } else {
-                (screenWidth - dp(appContext, 102)).coerceAtLeast(dp(appContext, 12))
-            }
+            val bubbleSizePx = dp(appContext, 40)
+            val defaultStartX = (screenWidth - bubbleSizePx - dp(appContext, 12)).coerceAtLeast(dp(appContext, 8))
             val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                bubbleSizePx,
+                bubbleSizePx,
                 type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -295,25 +287,15 @@ object OverlayHudManager {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = (floatingBtnX ?: defaultStartX).coerceIn(0, (screenWidth - dp(appContext, 120)).coerceAtLeast(0))
-                y = (floatingBtnY ?: dp(appContext, 120)).coerceIn(dp(appContext, 28), (screenHeight - dp(appContext, 72)).coerceAtLeast(dp(appContext, 28)))
+                x = (floatingBtnX ?: defaultStartX).coerceIn(0, (screenWidth - bubbleSizePx).coerceAtLeast(0))
+                y = (floatingBtnY ?: dp(appContext, 140)).coerceIn(dp(appContext, 28), (screenHeight - dp(appContext, 72)).coerceAtLeast(dp(appContext, 28)))
             }
 
             val pill = TextView(appContext).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setTypeface(typeface, Typeface.BOLD)
-                setPadding(dp(appContext, 12), dp(appContext, 8), dp(appContext, 12), dp(appContext, 8))
+                maxLines = 1
                 elevation = dp(appContext, 6).toFloat()
             }
-            styleFloatingPill(
-                context = appContext,
-                pill = pill,
-                isReadingActive = isReadingActive,
-                isShiftPaused = isShiftPaused,
-                showDailyGoal = showDailyGoal,
-                dailyGoalBrl = dailyGoalBrl,
-                todayAcceptedGross = todayAcceptedGross
-            )
 
             val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop
             var initialX = 0
@@ -339,8 +321,10 @@ object OverlayHudManager {
                         val dy = event.rawY - initialTouchY
                         if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
                             moved = true
-                            val maxX = (appContext.resources.displayMetrics.widthPixels - pill.width.coerceAtLeast(dp(appContext, 72))).coerceAtLeast(0)
-                            val maxY = (appContext.resources.displayMetrics.heightPixels - pill.height.coerceAtLeast(dp(appContext, 40))).coerceAtLeast(dp(appContext, 24))
+                            val curWidth = pill.width.coerceAtLeast(dp(appContext, 40))
+                            val curHeight = pill.height.coerceAtLeast(dp(appContext, 40))
+                            val maxX = (appContext.resources.displayMetrics.widthPixels - curWidth).coerceAtLeast(0)
+                            val maxY = (appContext.resources.displayMetrics.heightPixels - curHeight).coerceAtLeast(dp(appContext, 24))
                             params.x = (initialX + dx.roundToInt()).coerceIn(0, maxX)
                             params.y = (initialY + dy.roundToInt()).coerceIn(dp(appContext, 24), maxY)
                             floatingBtnX = params.x
@@ -361,46 +345,9 @@ object OverlayHudManager {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                 }
                                 runCatching { appContext.startActivity(openIntent) }
-                            } else if (floatingShiftPaused) {
-                                ioScope.launch {
-                                    val repo = (appContext as? RotaLucroApp)?.rideRepository ?: return@launch
-                                    val current = repo.getCurrentTargets()
-                                    val resumed = current.copy(isShiftPaused = false)
-                                    repo.saveTargets(resumed)
-                                    val activeNow = repo.isAccessibilityRunning.value ||
-                                        RideReaderAccessibilityService.isEnabledInSettings(appContext) ||
-                                        repo.isScreenShareRunning.value
-                                    syncFloatingButtonFromState(
-                                        context = appContext,
-                                        isReadingActive = activeNow,
-                                        isScreenShareRunning = repo.isScreenShareRunning.value,
-                                        targets = resumed
-                                    )
-                                }
-                                Toast.makeText(appContext, "Giro Leitor: leitura retomada!", Toast.LENGTH_SHORT).show()
-                            } else if (!floatingReadingActive) {
-                                val openIntent = Intent(appContext, com.example.MainActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                }
-                                runCatching { appContext.startActivity(openIntent) }
-                            } else if (floatingScreenShareRunning) {
-                                val scanIntent = Intent(appContext, ScreenCaptureService::class.java).apply {
-                                    action = ScreenCaptureService.ACTION_SCAN_NOW
-                                }
-                                val sent = runCatching {
-                                    appContext.startService(scanIntent)
-                                }.isSuccess || runCatching {
-                                    androidx.core.content.ContextCompat.startForegroundService(appContext, scanIntent)
-                                }.isSuccess
-                                if (sent) {
-                                    Toast.makeText(appContext, "Giro Leitor: lendo tela agora...", Toast.LENGTH_SHORT).show()
-                                }
                             } else {
-                                Toast.makeText(
-                                    appContext,
-                                    "Acessibilidade ativa! Aguardando corrida (segure para abrir).",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                floatingPillExpanded = !floatingPillExpanded
+                                applyFloatingButtonAppearance(appContext, wm, pill, params)
                             }
                         }
                         true
@@ -410,10 +357,14 @@ object OverlayHudManager {
             }
 
             try {
-                wm.addView(pill, params)
                 floatingBtnView = pill
                 floatingBtnParams = params
+                applyFloatingButtonAppearance(appContext, wm, pill, params, attached = false)
+                wm.addView(pill, params)
+                syncFloatingBubbleVisibilityForCards()
             } catch (_: Exception) {
+                floatingBtnView = null
+                floatingBtnParams = null
             }
         }
     }
@@ -431,6 +382,23 @@ object OverlayHudManager {
                 }
             }
         }
+    }
+
+    fun buildFloatingBubbleText(
+        isReadingActive: Boolean,
+        isShiftPaused: Boolean,
+        showDailyGoal: Boolean,
+        dailyGoalBrl: Double,
+        todayAcceptedGross: Double
+    ): String {
+        if (isShiftPaused) return "⏸"
+        if (!showDailyGoal || dailyGoalBrl <= 0.0) {
+            return if (isReadingActive) "●" else "!"
+        }
+        val pct = ((todayAcceptedGross.coerceAtLeast(0.0) / dailyGoalBrl) * 100.0)
+            .roundToInt()
+            .coerceIn(0, 999)
+        return "$pct%"
     }
 
     fun buildFloatingPillText(
@@ -460,35 +428,82 @@ object OverlayHudManager {
         return "$statusPrefix • $goalSuffix"
     }
 
-    private fun styleFloatingPill(
+    private fun applyFloatingButtonAppearance(
         context: Context,
+        wm: WindowManager,
         pill: TextView,
-        isReadingActive: Boolean,
-        isShiftPaused: Boolean = false,
-        showDailyGoal: Boolean = true,
-        dailyGoalBrl: Double = 250.0,
-        todayAcceptedGross: Double = 0.0
+        params: WindowManager.LayoutParams,
+        attached: Boolean = true
     ) {
-        val goalHit = showDailyGoal && dailyGoalBrl > 0.0 && todayAcceptedGross >= dailyGoalBrl
+        val goalHit = floatingShowDailyGoal && floatingDailyGoalBrl > 0.0 && floatingTodayAcceptedGross >= floatingDailyGoalBrl
         val accentHex = when {
-            isShiftPaused -> Color.parseColor("#FFD600")
+            floatingShiftPaused -> Color.parseColor("#FFD600")
             goalHit -> Color.parseColor("#00E676")
-            isReadingActive -> Color.parseColor("#00E676")
+            floatingReadingActive -> Color.parseColor("#00E676")
             else -> Color.parseColor("#FFD600")
         }
-        pill.text = buildFloatingPillText(
-            isReadingActive = isReadingActive,
-            isShiftPaused = isShiftPaused,
-            showDailyGoal = showDailyGoal,
-            dailyGoalBrl = dailyGoalBrl,
-            todayAcceptedGross = todayAcceptedGross
-        )
+
+        val screenWidth = context.resources.displayMetrics.widthPixels
+        val bubblePx = dp(context, 40)
+
+        if (floatingPillExpanded) {
+            val expandedText = buildFloatingPillText(
+                isReadingActive = floatingReadingActive,
+                isShiftPaused = floatingShiftPaused,
+                showDailyGoal = floatingShowDailyGoal,
+                dailyGoalBrl = floatingDailyGoalBrl,
+                todayAcceptedGross = floatingTodayAcceptedGross
+            )
+            pill.text = expandedText
+            pill.gravity = Gravity.CENTER_VERTICAL
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            pill.setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6))
+            pill.measure(
+                View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(bubblePx, View.MeasureSpec.EXACTLY)
+            )
+            val targetW = pill.measuredWidth.coerceAtLeast(dp(context, 110))
+            params.width = WindowManager.LayoutParams.WRAP_CONTENT
+            params.height = bubblePx
+            val baseX = floatingBtnX ?: params.x
+            params.x = baseX.coerceIn(0, (screenWidth - targetW).coerceAtLeast(0))
+        } else {
+            val bubbleText = buildFloatingBubbleText(
+                isReadingActive = floatingReadingActive,
+                isShiftPaused = floatingShiftPaused,
+                showDailyGoal = floatingShowDailyGoal,
+                dailyGoalBrl = floatingDailyGoalBrl,
+                todayAcceptedGross = floatingTodayAcceptedGross
+            )
+            pill.text = bubbleText
+            pill.gravity = Gravity.CENTER
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (bubbleText.length >= 4) 10f else 11.5f)
+            pill.setPadding(0, 0, 0, 0)
+            params.width = bubblePx
+            params.height = bubblePx
+            val savedX = floatingBtnX ?: (screenWidth - bubblePx - dp(context, 12)).coerceAtLeast(dp(context, 8))
+            params.x = savedX.coerceIn(0, (screenWidth - bubblePx).coerceAtLeast(0))
+        }
+
         pill.setTextColor(accentHex)
         pill.background = GradientDrawable().apply {
-            setColor(Color.argb(232, 15, 23, 42))
+            setColor(Color.argb(235, 15, 23, 42))
             cornerRadius = dp(context, 999).toFloat()
             setStroke(dp(context, 2), accentHex)
         }
+        pill.visibility = if (activeSlots.isEmpty()) View.VISIBLE else View.GONE
+
+        if (attached && pill.isAttachedToWindow) {
+            try {
+                wm.updateViewLayout(pill, params)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun syncFloatingBubbleVisibilityForCards() {
+        val pill = floatingBtnView ?: return
+        pill.visibility = if (activeSlots.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun refreshBestOfferBadges() {
@@ -515,6 +530,7 @@ object OverlayHudManager {
             } catch (_: Exception) {
             }
         }
+        syncFloatingBubbleVisibilityForCards()
     }
 
     private fun createLayoutParams(
@@ -717,8 +733,12 @@ object OverlayHudManager {
             }
 
             val titleView = TextView(context).apply {
-                text = "${ride.platform.displayName} • ${RideShareFormatter.formatBrl(ride.totalFare)}"
-                setTextColor(Color.parseColor("#F1F5F9"))
+                text = if (ride.isFareUncertain) {
+                    "${ride.platform.displayName} • Valor incerto"
+                } else {
+                    "${ride.platform.displayName} • ${RideShareFormatter.formatBrl(ride.totalFare)}"
+                }
+                setTextColor(if (ride.isFareUncertain) Color.parseColor("#FFD600") else Color.parseColor("#F1F5F9"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f * scale)
                 setTypeface(typeface, Typeface.BOLD)
                 if (clampedAlpha < 0.75f) setShadowLayer(3f, 0f, 1f, Color.BLACK)
@@ -762,24 +782,25 @@ object OverlayHudManager {
                 topRow.addView(ratingBadge)
             }
 
-            val badgeView = TextView(context).apply {
-                text = ride.verdict.label
-                setTextColor(Color.parseColor("#0B0F14"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f * scale)
-                setTypeface(typeface, Typeface.BOLD)
-                setPadding(
-                    dp(context, (8 * scale).roundToInt()),
-                    dp(context, (3 * scale).roundToInt()),
-                    dp(context, (8 * scale).roundToInt()),
-                    dp(context, (3 * scale).roundToInt())
-                )
-                background = GradientDrawable().apply {
-                    setColor(accentHex)
-                    cornerRadius = dp(context, 10).toFloat()
+            if (!ride.isFareUncertain) {
+                val badgeView = TextView(context).apply {
+                    text = ride.verdict.label
+                    setTextColor(Color.parseColor("#0B0F14"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f * scale)
+                    setTypeface(typeface, Typeface.BOLD)
+                    setPadding(
+                        dp(context, (8 * scale).roundToInt()),
+                        dp(context, (3 * scale).roundToInt()),
+                        dp(context, (8 * scale).roundToInt()),
+                        dp(context, (3 * scale).roundToInt())
+                    )
+                    background = GradientDrawable().apply {
+                        setColor(accentHex)
+                        cornerRadius = dp(context, 10).toFloat()
+                    }
                 }
+                topRow.addView(badgeView)
             }
-
-            topRow.addView(badgeView)
             root.addView(topRow)
         } else if (targets.showOverlayPassengerRating && ride.passengerRating != null) {
             val rating = ride.passengerRating
@@ -800,6 +821,22 @@ object OverlayHudManager {
             root.addView(ratingLine)
         }
 
+        if (ride.isFareUncertain || ride.hasIncompleteData) {
+            val warnView = TextView(context).apply {
+                text = if (ride.isFareUncertain) {
+                    "⚠ Valor incerto na tela — não calculado"
+                } else {
+                    "⚠ Dados incompletos (só 1 trecho km/tempo)"
+                }
+                setTextColor(Color.parseColor("#FFD600"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * scale)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, dp(context, 3), 0, dp(context, 2))
+                if (clampedAlpha < 0.75f) setShadowLayer(3f, 0f, 1f, Color.BLACK)
+            }
+            root.addView(warnView)
+        }
+
         if (targets.showOverlayRsPerKm || targets.showOverlayRsPerHour) {
             val metricsRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -811,7 +848,7 @@ object OverlayHudManager {
                     buildMetricColumn(
                         context = context,
                         label = "GANHO / KM",
-                        value = "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km",
+                        value = if (ride.isFareUncertain) "Valor incerto" else "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km",
                         valueColor = accentHex,
                         scale = scale
                     ),
@@ -824,7 +861,7 @@ object OverlayHudManager {
                     buildMetricColumn(
                         context = context,
                         label = "GANHO / HORA",
-                        value = "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
+                        value = if (ride.isFareUncertain) "—" else "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
                         valueColor = accentHex,
                         scale = scale
                     ),
@@ -837,9 +874,10 @@ object OverlayHudManager {
 
         val detailsParts = buildList {
             if (targets.showOverlayDistanceTime) {
-                add("${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min")
+                val incSuffix = if (ride.hasIncompleteData) " (incompleto)" else ""
+                add("${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min$incSuffix")
             }
-            if (targets.showOverlayNetProfit) {
+            if (targets.showOverlayNetProfit && !ride.isFareUncertain) {
                 add("Líq: ${RideShareFormatter.formatBrl(ride.netProfit)} (-${RideShareFormatter.formatBrl(ride.estimatedCost)} desp)")
             }
         }

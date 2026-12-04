@@ -500,9 +500,9 @@ fun ReaderScreen(
                 EngineToggleCard(
                     title = "Botão e Card Flutuante por cima dos apps",
                     subtitle = if (uiState.isOverlayGranted) {
-                        "Ativo — botão '● GIRO' arrastável na tela + card automático quando tocar corrida (toque no card para fechar)"
+                        "Ativo — bolinha de 40dp com a % da meta (toque para expandir) + card automático quando tocar corrida"
                     } else {
-                        "Permita sobrepor a outros apps para mostrar o botão flutuante e o card em Uber/99/inDrive"
+                        "Permita sobrepor a outros apps para mostrar a bolinha da meta e o card em Uber/99/inDrive"
                     },
                     active = uiState.isOverlayGranted,
                     icon = Icons.Filled.Layers,

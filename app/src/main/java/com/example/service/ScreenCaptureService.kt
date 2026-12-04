@@ -247,6 +247,21 @@ class ScreenCaptureService : Service() {
 
         for (panelText in panels) {
             if (panelText.length < 8) continue
+            val detectedPlatform = RidePlatform.fromPackageOrText(null, panelText)
+            if (detectedPlatform != RidePlatform.GENERIC &&
+                (panelText.contains("R$", ignoreCase = true) || panelText.contains("km", ignoreCase = true))
+            ) {
+                app.rideRepository.recordRawOfferDiagnostic(
+                    com.example.domain.OfferDiagnosticRecord(
+                        timestampMillis = now,
+                        packageName = "ocr_screen_share",
+                        source = ReadSource.SCREEN_SHARE,
+                        platform = detectedPlatform,
+                        rawText = panelText.trim().take(4000),
+                        parsedRide = null
+                    )
+                )
+            }
             val parsed = RideOfferParser.parse(
                 rawText = panelText,
                 targets = targets,
@@ -268,7 +283,7 @@ class ScreenCaptureService : Service() {
             }
             lastAnalyzedByPlatform[parsed.platform] = signature to now
 
-            val saved = app.rideRepository.recordRide(parsed)
+            val saved = app.rideRepository.recordRide(parsed, packageName = "ocr_screen_share")
             if (targets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(this)) {
                 OverlayHudManager.showRide(
                     context = this,

@@ -230,6 +230,47 @@ fun SettingsAndHtmlScreen(
                 )
             }
 
+            // 0. Diagnostic copy button for raw text + extracted calculation
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)),
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Diagnóstico da Leitura",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val diagPlatform = uiState.lastDiagnostic?.platform?.displayName
+                            ?: uiState.latestRide?.platform?.displayName
+                        Text(
+                            text = if (diagPlatform != null) {
+                                "Última captura: $diagPlatform • Copia o texto cru exato lido da tela + cálculo extraído."
+                            } else {
+                                "Copia o texto cru exato da última oferta lida junto com o app e os números calculados."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FilledTonalButton(
+                            onClick = { viewModel.copyLastOfferDiagnostic() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("copy_last_raw_offer_button")
+                        ) {
+                            Text("Copiar texto lido da última oferta")
+                        }
+                    }
+                }
+            }
+
             // 1. Editable Floating Card Customization + Position + Live Preview
             item {
                 Card(
@@ -399,8 +440,8 @@ fun SettingsAndHtmlScreen(
                             onCheckedChange = { showActions = it }
                         )
                         ToggleRow(
-                            title = "Mostrar botão flutuante (● GIRO)",
-                            subtitle = "Botão arrastável na tela para leitura rápida ou abrir o app",
+                            title = "Mostrar bolinha flutuante da meta (%)",
+                            subtitle = "Bolinha de 40dp com a % da meta; toque para expandir o valor ou oculte aqui",
                             checked = showFloatingButton,
                             onCheckedChange = { showFloatingButton = it }
                         )

@@ -21,7 +21,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 object RideNotificationHelper {
     const val CHANNEL_CAPTURE = "rotalucro_capture"
-    const val CHANNEL_ALERT = "rotalucro_ride_alert"
+    const val CHANNEL_ALERT_LEGACY = "rotalucro_ride_alert"
+    const val CHANNEL_ALERT = "ride_alert_v2"
     const val NOTIFICATION_ID_CAPTURE = 1001
     private const val GROUP_KEY_RIDES = "giro_leitor_rides"
     private val notificationSeq = AtomicInteger(2000)
@@ -29,6 +30,7 @@ object RideNotificationHelper {
     fun createNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            manager.deleteNotificationChannel(CHANNEL_ALERT_LEGACY)
 
             val captureChannel = NotificationChannel(
                 CHANNEL_CAPTURE,
@@ -42,9 +44,13 @@ object RideNotificationHelper {
             val alertChannel = NotificationChannel(
                 CHANNEL_ALERT,
                 context.getString(R.string.notification_channel_alert_name),
-                NotificationManager.IMPORTANCE_HIGH
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = context.getString(R.string.notification_channel_alert_desc)
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
+                setShowBadge(false)
             }
 
             manager.createNotificationChannel(captureChannel)
@@ -105,6 +111,7 @@ object RideNotificationHelper {
     }
 
     fun showRideAlertNotification(context: Context, ride: ParsedRide) {
+        createNotificationChannels(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -147,8 +154,16 @@ object RideNotificationHelper {
             " • ★ ${RideShareFormatter.formatDecimal(it, 2)}"
         }.orEmpty()
 
-        val title = "${ride.platform.displayName} • ${ride.verdict.label}: ${RideShareFormatter.formatBrl(ride.rsPerKm)}/km • ${RideShareFormatter.formatBrl(ride.rsPerHour)}/h$ratingSuffix"
-        val compactBody = "Bruto ${RideShareFormatter.formatBrl(ride.totalFare)} • Líq ${RideShareFormatter.formatBrl(ride.netProfit)} • ${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min"
+        val title = when {
+            ride.isFareUncertain -> "${ride.platform.displayName} • Valor incerto$ratingSuffix"
+            ride.hasIncompleteData -> "${ride.platform.displayName} • Dados incompletos: ${RideShareFormatter.formatBrl(ride.rsPerKm)}/km$ratingSuffix"
+            else -> "${ride.platform.displayName} • ${ride.verdict.label}: ${RideShareFormatter.formatBrl(ride.rsPerKm)}/km • ${RideShareFormatter.formatBrl(ride.rsPerHour)}/h$ratingSuffix"
+        }
+        val compactBody = when {
+            ride.isFareUncertain -> "Não foi possível confirmar o valor principal • ${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min"
+            ride.hasIncompleteData -> "Bruto ${RideShareFormatter.formatBrl(ride.totalFare)} • ${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min (dados incompletos)"
+            else -> "Bruto ${RideShareFormatter.formatBrl(ride.totalFare)} • Líq ${RideShareFormatter.formatBrl(ride.netProfit)} • ${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min"
+        }
 
         val expandedBody = buildString {
             append(compactBody)
@@ -166,14 +181,21 @@ object RideNotificationHelper {
             .setSmallIcon(R.drawable.ic_stat_giro)
             .setContentTitle(title)
             .setContentText(
-                if (ride.destinationAddress.isNotBlank()) {
-                    "Destino: ${ride.destinationAddress}"
-                } else {
-                    compactBody
+                when {
+                    ride.destinationAddress.isNotBlank() && ride.originAddress.isNotBlank() ->
+                        "${ride.originAddress} → ${ride.destinationAddress}"
+                    ride.destinationAddress.isNotBlank() -> "Destino: ${ride.destinationAddress}"
+                    ride.originAddress.isNotBlank() -> "Origem: ${ride.originAddress}"
+                    else -> compactBody
                 }
             )
             .setStyle(NotificationCompat.BigTextStyle().bigText(expandedBody))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setSound(null)
+            .setVibrate(null)
+            .setDefaults(0)
+            .setOnlyAlertOnce(true)
             .setGroup(GROUP_KEY_RIDES)
             .setAutoCancel(true)
             .setContentIntent(openPending)
