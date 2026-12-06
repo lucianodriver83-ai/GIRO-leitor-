@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 enum class RidePlatform(val displayName: String, val packageHints: List<String>) {
     UBER("Uber", listOf("com.ubercab.driver", "com.ubercab", "ubercab")),
-    NINE_NINE("99", listOf("com.taxis99", "taxis99", "com.driver99", "app99", "99driver", "99motorista", "com.didiglobal.driver", "didi", "xiaojukeji")),
+    NINE_NINE("99", listOf("com.taxis99", "taxis99", "com.driver99", "app99", "99driver", "99motorista", "com.didiglobal.driver", "com.didi.brazil", "didi", "xiaojukeji", "99taxis", "br.com.99")),
     INDRIVE("inDrive", listOf("sinet.startup.inDriver", "indrive")),
     IFOOD("iFood", listOf("br.com.ifood", "ifood")),
     LALAMOVE("Lalamove", listOf("hk.easyvan", "com.lalamove", "lalamove")),
@@ -12,7 +12,8 @@ enum class RidePlatform(val displayName: String, val packageHints: List<String>)
 
     companion object {
         val coreRideSharePlatforms = setOf(UBER, NINE_NINE, INDRIVE)
-        private val nineNineRegex = Regex("""\b99(?:pop|moto|plus|negocia|entrega|comfort|taxi)?\b""")
+        private val nineNineWordRegex = Regex("""\b99\s*(?:pop|moto|plus|negocia|entrega|comfort|taxi|t[áa]xi|motorista)\b""")
+        private val standalone99LineRegex = Regex("""(?m)^\s*99\s*$""")
 
         fun fromPackageOrText(packageName: String?, text: String): RidePlatform {
             if (!packageName.isNullOrBlank()) {
@@ -24,10 +25,11 @@ enum class RidePlatform(val displayName: String, val packageHints: List<String>)
             return when {
                 "uber" in lower || "uberx" in lower || "comfort" in lower || "vip" in lower ||
                     "radar de viagens" in lower || "tocar para aceitar" in lower -> UBER
-                nineNineRegex.containsMatchIn(lower) || "99pop" in lower || "99negocia" in lower ||
-                    ("negocia" in lower && ("km" in lower || "aceitar" in lower)) -> NINE_NINE
                 "indrive" in lower || "ofereça" in lower || "sua tarifa" in lower ||
                     "fazer oferta" in lower || "aceitar por" in lower -> INDRIVE
+                nineNineWordRegex.containsMatchIn(lower) || standalone99LineRegex.containsMatchIn(lower) ||
+                    "99pop" in lower || "99negocia" in lower ||
+                    ("negocia" in lower && ("km" in lower || "aceitar" in lower)) -> NINE_NINE
                 "ifood" in lower || ("entrega" in lower && "coleta" in lower) -> IFOOD
                 "lalamove" in lower -> LALAMOVE
                 else -> GENERIC

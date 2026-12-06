@@ -625,4 +625,70 @@ class RideOfferParserTest {
         assertTrue(formatted.contains("Minutos totais: 20 min"))
         assertTrue(formatted.contains(raw))
     }
+
+    @Test
+    fun parsesRealWorldBrazilianUber99AndInDriveEdgeCases() {
+        // 1. inDrive with house number "99" in address, BRL currency, and counter-offer chips after "Aceitar"
+        val indriveWithStreet99AndTrailingChips = """
+            inDrive
+            1,4 km (4 min)
+            Av Brasil 99
+            6,6 km (16 min)
+            Rua Augusta 450
+            BRL 24,00
+            Aceitar
+            R$ 27
+            R$ 30
+            R$ 33
+        """.trimIndent()
+        val parsedInDrive = RideOfferParser.parse(
+            rawText = indriveWithStreet99AndTrailingChips,
+            targets = defaultTargets,
+            source = ReadSource.ACCESSIBILITY,
+            packageName = "sinet.startup.inDriver"
+        )!!
+        assertEquals(RidePlatform.INDRIVE, parsedInDrive.platform)
+        assertEquals(false, parsedInDrive.isFareUncertain)
+        assertEquals(24.00, parsedInDrive.totalFare, 0.01)
+        assertEquals("Av Brasil 99", parsedInDrive.originAddress)
+        assertEquals("Rua Augusta 450", parsedInDrive.destinationAddress)
+
+        // 2. Active Uber offer popup over background map header mentioning "Última viagem"
+        val offerOverSummaryHeader = """
+            Última viagem: R$ 15,00
+            Ganhe R$ 28,00
+            ★ 4,90
+            1,2 km (4 min) até o passageiro
+            Av. Paulista, 1000
+            6,8 km (16 min)
+            Rua Pinheiros, 300
+            Aceitar
+        """.trimIndent()
+        val parsedUber = RideOfferParser.parse(
+            rawText = offerOverSummaryHeader,
+            targets = defaultTargets,
+            source = ReadSource.ACCESSIBILITY,
+            packageName = "com.ubercab.driver"
+        )!!
+        assertEquals(RidePlatform.UBER, parsedUber.platform)
+        assertEquals(28.00, parsedUber.totalFare, 0.01)
+
+        // 3. 99 Brazil package com.didi.brazil.driver
+        val didi99Sample = """
+            R$ 21,60
+            1,5 km (4 min)
+            Bela Vista
+            6,5 km (16 min)
+            Pinheiros
+            Corresponder
+        """.trimIndent()
+        val parsed99 = RideOfferParser.parse(
+            rawText = didi99Sample,
+            targets = defaultTargets,
+            source = ReadSource.ACCESSIBILITY,
+            packageName = "com.didi.brazil.driver"
+        )!!
+        assertEquals(RidePlatform.NINE_NINE, parsed99.platform)
+        assertEquals(21.60, parsed99.totalFare, 0.01)
+    }
 }

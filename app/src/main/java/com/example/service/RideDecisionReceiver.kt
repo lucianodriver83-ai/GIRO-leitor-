@@ -29,6 +29,19 @@ class RideDecisionReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 app.rideRepository.updateRideDecision(rideId, decision)
+                val latestTargets = app.rideRepository.getCurrentTargets()
+                val readingActive = !latestTargets.isShiftPaused && (
+                    app.rideRepository.isAccessibilityRunning.value ||
+                        RideReaderAccessibilityService.isEnabledInSettings(context) ||
+                        app.rideRepository.isScreenShareRunning.value
+                    )
+                OverlayHudManager.syncFloatingButtonFromState(
+                    context = context,
+                    isReadingActive = readingActive,
+                    isScreenShareRunning = app.rideRepository.isScreenShareRunning.value,
+                    targets = latestTargets,
+                    todayAcceptedGross = app.rideRepository.cachedTodayAcceptedGross
+                )
             } finally {
                 pendingResult.finish()
             }

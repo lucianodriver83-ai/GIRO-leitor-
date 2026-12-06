@@ -243,14 +243,19 @@ class ScreenCaptureService : Service() {
     private suspend fun processOcrPanels(panels: List<String>, force: Boolean, now: Long) {
         val app = application as? RotaLucroApp ?: return
         val targets = app.rideRepository.getCurrentTargets()
-        var matchedAny = false
+        val parsedRides = mutableListOf<com.example.domain.ParsedRide>()
 
         for (panelText in panels) {
             if (panelText.length < 8) continue
             val detectedPlatform = RidePlatform.fromPackageOrText(null, panelText)
-            if (detectedPlatform != RidePlatform.GENERIC &&
-                (panelText.contains("R$", ignoreCase = true) || panelText.contains("km", ignoreCase = true))
-            ) {
+            val hasMoneyCue = panelText.contains("R$", ignoreCase = true) ||
+                panelText.contains("BRL", ignoreCase = true) ||
+                Regex("""\b\d{1,3},\d{2}\b""").containsMatchIn(panelText)
+            val hasRouteOrAction = panelText.contains("km", ignoreCase = true) ||
+                panelText.contains("min", ignoreCase = true) ||
+                panelText.contains("aceitar", ignoreCase = true) ||
+                panelText.contains("ofere", ignoreCase = true)
+            if ((detectedPlatform != RidePlatform.GENERIC || targets.readAllApps) && hasMoneyCue && hasRouteOrAction) {
                 app.rideRepository.recordRawOfferDiagnostic(
                     com.example.domain.OfferDiagnosticRecord(
                         timestampMillis = now,
@@ -267,8 +272,41 @@ class ScreenCaptureService : Service() {
                 targets = targets,
                 source = ReadSource.SCREEN_SHARE
             ) ?: continue
+            parsedRides.add(parsed)
+        }
 
-            matchedAny = true
+        // If portrait split-screen heuristic separated top fare from bottom km/min on a single full-screen phone app,
+        // retry the combined full screen only when zero independent panels parsed cleanly.
+        if (panels.size > 1 && parsedRides.isEmpty()) {
+            val combinedText = panels.joinToString("\n").trim()
+            if (combinedText.length >= 8) {
+                val detectedPlatform = RidePlatform.fromPackageOrText(null, combinedText)
+                if ((detectedPlatform != RidePlatform.GENERIC || targets.readAllApps) &&
+                    (combinedText.contains("R$", ignoreCase = true) || combinedText.contains("km", ignoreCase = true))
+                ) {
+                    app.rideRepository.recordRawOfferDiagnostic(
+                        com.example.domain.OfferDiagnosticRecord(
+                            timestampMillis = now,
+                            packageName = "ocr_screen_share",
+                            source = ReadSource.SCREEN_SHARE,
+                            platform = detectedPlatform,
+                            rawText = combinedText.take(4000),
+                            parsedRide = null
+                        )
+                    )
+                }
+                val combinedParsed = RideOfferParser.parse(
+                    rawText = combinedText,
+                    targets = targets,
+                    source = ReadSource.SCREEN_SHARE
+                )
+                if (combinedParsed != null && parsedRides.none { it.platform == combinedParsed.platform }) {
+                    parsedRides.add(combinedParsed)
+                }
+            }
+        }
+
+        for (parsed in parsedRides) {
             val signature = OverlayHudManager.buildRideSignature(parsed)
             if (!force && OverlayHudManager.shouldSkipForDismissedOffer(parsed.platform, signature)) {
                 continue
@@ -295,7 +333,7 @@ class ScreenCaptureService : Service() {
             RideNotificationHelper.showRideAlertNotification(this, saved)
         }
 
-        if (force && !matchedAny) {
+        if (force && parsedRides.isEmpty()) {
             showMainToast("Nenhuma oferta de corrida (Uber/99/inDrive com R$ e km) na tela.")
         }
     }

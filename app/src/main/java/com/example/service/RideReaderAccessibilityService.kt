@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
@@ -42,13 +43,18 @@ class RideReaderAccessibilityService : AccessibilityService() {
         if (app != null) {
             serviceScope.launch {
                 app.rideRepository.refreshTodayAcceptedGross()
-                app.rideRepository.targetsFlow.collect { targets ->
+                combine(
+                    app.rideRepository.targetsFlow,
+                    app.rideRepository.recentRidesFlow
+                ) { targets, rides ->
+                    targets to com.example.domain.RideAnalytics.computeTodayAcceptedGross(rides)
+                }.collect { (targets, todayGross) ->
                     OverlayHudManager.syncFloatingButtonFromState(
                         context = this@RideReaderAccessibilityService,
                         isReadingActive = !targets.isShiftPaused,
                         isScreenShareRunning = app.rideRepository.isScreenShareRunning.value,
                         targets = targets,
-                        todayAcceptedGross = app.rideRepository.cachedTodayAcceptedGross
+                        todayAcceptedGross = todayGross
                     )
                 }
             }
@@ -84,7 +90,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
 
         val eventNow = System.currentTimeMillis()
         val debounceMs = if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) 100L else 300L
-        val windowPayloads = mutableListOf<Pair<String, String>>()
+        val windowPayloads = mutableListOf<Pair<String, AccessibilityNodeInfo>>()
         val packagesToRetry = HashSet<String>()
 
         for (root in candidateRoots) {
@@ -100,13 +106,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
             }
             lastScanByPkg[windowPkg] = eventNow
             pendingRetryJobs.remove(windowPkg)?.cancel()
-
-            val text = extractNodeText(root)
-            if (text.length >= 8) {
-                windowPayloads.add(windowPkg to text)
-            } else if (isMonitoredDriverPackage(windowPkg)) {
-                packagesToRetry.add(windowPkg)
-            }
+            windowPayloads.add(windowPkg to root)
         }
 
         fun scheduleTrailingRetry(retryPkg: String, delayMs: Long) {
@@ -117,13 +117,14 @@ class RideReaderAccessibilityService : AccessibilityService() {
                 if (freshTargets.isShiftPaused) return@launch
                 val delayedRoots = collectVisibleAppRoots(null)
                     .filter { (it.packageName?.toString()?.takeIf { p -> p.isNotBlank() } ?: retryPkg) == retryPkg }
-                val delayedPayloads = delayedRoots.mapNotNull { root ->
-                    val text = extractNodeText(root)
-                    if (text.length >= 8) retryPkg to text else null
+                val delayedTexts = delayedRoots.mapNotNull { root ->
+                    val visibleText = extractNodeText(root, includeInvisible = false)
+                    val fullText = if (visibleText.length >= 8) visibleText else extractNodeText(root, includeInvisible = true)
+                    if (fullText.length >= 8) Triple(retryPkg, visibleText, fullText) else null
                 }
-                if (delayedPayloads.isNotEmpty()) {
+                if (delayedTexts.isNotEmpty()) {
                     lastScanByPkg[retryPkg] = System.currentTimeMillis()
-                    analyzeWindowPayloads(app, freshTargets, delayedPayloads)
+                    analyzeWindowTextPayloads(app, freshTargets, delayedTexts)
                 }
             }
         }
@@ -134,12 +135,36 @@ class RideReaderAccessibilityService : AccessibilityService() {
 
         if (windowPayloads.isEmpty()) return
 
+        val extractedPayloads = windowPayloads.mapNotNull { (windowPkg, root) ->
+            val visibleText = extractNodeText(root, includeInvisible = false)
+            val fullText = if (isMonitoredDriverPackage(windowPkg)) {
+                extractNodeText(root, includeInvisible = true)
+            } else {
+                visibleText
+            }
+            val bestText = if (visibleText.length >= 8) visibleText else fullText
+            if (bestText.length < 8) {
+                if (isMonitoredDriverPackage(windowPkg)) {
+                    packagesToRetry.add(windowPkg)
+                }
+                null
+            } else {
+                Triple(windowPkg, visibleText, fullText)
+            }
+        }
+
+        for (retryPkg in packagesToRetry) {
+            scheduleTrailingRetry(retryPkg, debounceMs + 40L)
+        }
+
+        if (extractedPayloads.isEmpty()) return
+
         serviceScope.launch {
             val freshTargets = app.rideRepository.getCurrentTargets()
             if (freshTargets.isShiftPaused) return@launch
-            val matchedAny = analyzeWindowPayloads(app, freshTargets, windowPayloads)
-            if (!matchedAny && eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                windowPayloads.map { it.first }
+            val matchedAny = analyzeWindowTextPayloads(app, freshTargets, extractedPayloads)
+            if (!matchedAny) {
+                extractedPayloads.map { it.first }
                     .distinct()
                     .filter { isMonitoredDriverPackage(it) }
                     .forEach { pkg -> scheduleTrailingRetry(pkg, 380L) }
@@ -147,34 +172,47 @@ class RideReaderAccessibilityService : AccessibilityService() {
         }
     }
 
-    private suspend fun analyzeWindowPayloads(
+    private suspend fun analyzeWindowTextPayloads(
         app: RotaLucroApp,
         freshTargets: com.example.domain.DriverTargets,
-        windowPayloads: List<Pair<String, String>>
+        windowPayloads: List<Triple<String, String, String>>
     ): Boolean {
         var matchedAny = false
-        for ((windowPkg, extractedText) in windowPayloads) {
-            if (isMonitoredDriverPackage(windowPkg) &&
-                extractedText.contains("R$", ignoreCase = true) &&
-                (extractedText.contains("km", ignoreCase = true) || extractedText.contains("min", ignoreCase = true))
-            ) {
-                app.rideRepository.recordRawOfferDiagnostic(
-                    com.example.domain.OfferDiagnosticRecord(
-                        timestampMillis = System.currentTimeMillis(),
-                        packageName = windowPkg,
-                        source = ReadSource.ACCESSIBILITY,
-                        platform = RidePlatform.fromPackageOrText(windowPkg, extractedText),
-                        rawText = extractedText.trim().take(4000),
-                        parsedRide = null
-                    )
-                )
-            }
+        for ((windowPkg, visibleText, fullText) in windowPayloads) {
             val parsed = RideOfferParser.parse(
-                rawText = extractedText,
+                rawText = visibleText,
                 targets = freshTargets,
                 source = ReadSource.ACCESSIBILITY,
                 packageName = windowPkg
-            ) ?: continue
+            ) ?: if (fullText != visibleText && fullText.length >= 8) {
+                RideOfferParser.parse(
+                    rawText = fullText,
+                    targets = freshTargets,
+                    source = ReadSource.ACCESSIBILITY,
+                    packageName = windowPkg
+                )
+            } else {
+                null
+            }
+
+            if (parsed == null) {
+                val diagnosticCandidate = if (visibleText.length >= 15) visibleText else fullText
+                if ((isMonitoredDriverPackage(windowPkg) || freshTargets.readAllApps) &&
+                    looksWorthRecordingForDiagnostic(diagnosticCandidate)
+                ) {
+                    app.rideRepository.recordRawOfferDiagnostic(
+                        com.example.domain.OfferDiagnosticRecord(
+                            timestampMillis = System.currentTimeMillis(),
+                            packageName = windowPkg,
+                            source = ReadSource.ACCESSIBILITY,
+                            platform = RidePlatform.fromPackageOrText(windowPkg, diagnosticCandidate),
+                            rawText = diagnosticCandidate.trim().take(4000),
+                            parsedRide = null
+                        )
+                    )
+                }
+                continue
+            }
 
             matchedAny = true
             val signature = OverlayHudManager.buildRideSignature(parsed)
@@ -241,7 +279,8 @@ class RideReaderAccessibilityService : AccessibilityService() {
             if (pkg == packageName) continue
             val isRelevantWindow = window.type == AccessibilityWindowInfo.TYPE_APPLICATION ||
                 isMonitoredDriverPackage(pkg) ||
-                (window.type == AccessibilityWindowInfo.TYPE_SYSTEM && isMonitoredDriverPackage(eventPkg))
+                (window.type == AccessibilityWindowInfo.TYPE_SYSTEM &&
+                    (isMonitoredDriverPackage(pkg) || isMonitoredDriverPackage(eventPkg)))
             if (!isRelevantWindow) continue
             if (root.windowId < 0 || seenWindowIds.add(root.windowId)) {
                 roots.add(root)
@@ -275,7 +314,23 @@ class RideReaderAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun extractNodeText(root: AccessibilityNodeInfo): String {
+    private fun looksWorthRecordingForDiagnostic(text: String): Boolean {
+        if (text.length < 15) return false
+        val hasMoneyCue = text.contains("R$", ignoreCase = true) ||
+            text.contains("BRL", ignoreCase = true) ||
+            Regex("""\b\d{1,3},\d{2}\b""").containsMatchIn(text)
+        val hasRouteOrActionCue = text.contains("km", ignoreCase = true) ||
+            text.contains("min", ignoreCase = true) ||
+            text.contains("aceitar", ignoreCase = true) ||
+            text.contains("ofere", ignoreCase = true) ||
+            text.contains("tarifa", ignoreCase = true)
+        return hasMoneyCue && hasRouteOrActionCue
+    }
+
+    private fun extractNodeText(
+        root: AccessibilityNodeInfo,
+        includeInvisible: Boolean = false
+    ): String {
         val builder = StringBuilder(512)
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         queue.add(root to 0)
@@ -285,8 +340,8 @@ class RideReaderAccessibilityService : AccessibilityService() {
             if (depth > 45) continue
 
             // Traverse container nodes even if a Compose/Flutter wrapper reports !isVisibleToUser,
-            // while filtering off-screen leaf text (e.g. scrolled RecyclerView rows).
-            val canReadNodeText = depth == 0 || node.isVisibleToUser
+            // while filtering off-screen leaf text unless invisible fallback is requested.
+            val canReadNodeText = includeInvisible || depth == 0 || node.isVisibleToUser
             if (canReadNodeText) {
                 val text = node.text?.toString()?.trim()
                 if (!text.isNullOrEmpty()) {

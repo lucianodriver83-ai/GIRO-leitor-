@@ -118,8 +118,9 @@ object RideAnalytics {
      * Prefers non-rejected rides, then higher net hourly + per-km profitability.
      */
     fun pickBestOfferPlatform(rides: List<ParsedRide>): RidePlatform? {
-        if (rides.size < 2) return null
-        val winner = rides.maxByOrNull { ride ->
+        val validRides = rides.filter { !it.isFareUncertain && it.totalFare > 0.0 }
+        if (validRides.size < 2) return null
+        val winner = validRides.maxByOrNull { ride ->
             val verdictBonus = when (ride.verdict) {
                 RideVerdict.OTIMA -> 1000.0
                 RideVerdict.BOA -> 500.0
