@@ -110,6 +110,78 @@ object RideNotificationHelper {
             .build()
     }
 
+    /**
+     * Aviso quando o detector de fim de viagem marca uma corrida sozinho
+     * (tela de avaliação ou de resumo): concluída automaticamente, ou
+     * recusada quando a tela é de cancelamento. O texto deixa claro que
+     * foi automático e que o motorista pode corrigir na mão no app.
+     */
+    fun showTripEndNotification(context: Context, ride: ParsedRide, wasCancelled: Boolean) {
+        createNotificationChannels(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        val notifId = if (ride.id > 0L) {
+            (3000 + (ride.id % 100000L)).toInt()
+        } else {
+            notificationSeq.incrementAndGet()
+        }
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            context,
+            notifId * 10 + 1,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = if (wasCancelled) {
+            "${ride.platform.displayName} • Corrida cancelada"
+        } else if (ride.finalFareUnconfirmed) {
+            "${ride.platform.displayName} • Concluída automaticamente — confirme o valor"
+        } else {
+            "${ride.platform.displayName} • Concluída automaticamente: ${RideShareFormatter.formatBrl(ride.totalFare)}"
+        }
+        val body = buildString {
+            if (wasCancelled) {
+                append("A corrida aceita foi marcada como recusada. ")
+            } else {
+                append("Marcada como concluída pela tela de fim de viagem. ")
+                if (ride.finalFareUnconfirmed) {
+                    append("O valor final não apareceu na tela — confira o valor. ")
+                }
+            }
+            append("Toque para corrigir no app se estiver errado.")
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ALERT)
+            .setSmallIcon(R.drawable.ic_stat_giro)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setSound(null)
+            .setVibrate(null)
+            .setDefaults(0)
+            .setOnlyAlertOnce(true)
+            .setGroup(GROUP_KEY_RIDES)
+            .setAutoCancel(true)
+            .setContentIntent(openPending)
+
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+        } catch (_: SecurityException) {
+        }
+    }
+
     fun showRideAlertNotification(context: Context, ride: ParsedRide) {
         createNotificationChannels(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -156,7 +228,7 @@ object RideNotificationHelper {
 
         val title = when {
             ride.isFareUncertain -> "${ride.platform.displayName} • Valor incerto$ratingSuffix"
-            ride.hasIncompleteData -> "${ride.platform.displayName} • Dados incompletos: ${RideShareFormatter.formatBrl(ride.rsPerKm)}/km$ratingSuffix"
+            ride.hasIncompleteData -> "${ride.platform.displayName} • Dados incompletos — aguardando o outro trecho$ratingSuffix"
             else -> "${ride.platform.displayName} • ${ride.verdict.label}: ${RideShareFormatter.formatBrl(ride.rsPerKm)}/km • ${RideShareFormatter.formatBrl(ride.rsPerHour)}/h$ratingSuffix"
         }
         val compactBody = when {

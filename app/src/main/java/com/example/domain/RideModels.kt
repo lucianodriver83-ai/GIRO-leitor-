@@ -178,6 +178,22 @@ data class ParsedRide(
     val decisionStatus: RideDecisionStatus = RideDecisionStatus.PENDING,
     val isFareUncertain: Boolean = false,
     val hasIncompleteData: Boolean = false,
+    /**
+     * Verdadeiro quando a corrida foi marcada CONCLUÍDA sozinha pelo
+     * detector de fim de viagem (tela de avaliação/resumo). A escolha
+     * manual sempre vence: qualquer mudança de status feita na mão limpa
+     * este campo. Serve para mostrar na tela "concluída automaticamente"
+     * e deixar o motorista corrigir se estiver errado.
+     */
+    val completedAutomatically: Boolean = false,
+    /**
+     * Verdadeiro quando a corrida foi concluída sem que o valor final
+     * aparecesse na tela (só a tela de avaliação, sem "Você ganhou").
+     * O valor da oferta é mantido, mas a receita NÃO é confirmada na
+     * exportação até o usuário confirmar o valor na mão (marcar a
+     * corrida como concluída manualmente limpa este campo).
+     */
+    val finalFareUnconfirmed: Boolean = false,
     val timestampMillis: Long = System.currentTimeMillis()
 ) {
     val totalFare: Double get() = if (isFareUncertain) 0.0 else fareBrl + bonusBrl

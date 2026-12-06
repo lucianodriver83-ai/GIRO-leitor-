@@ -782,7 +782,7 @@ object OverlayHudManager {
                 topRow.addView(ratingBadge)
             }
 
-            if (!ride.isFareUncertain) {
+            if (!ride.isFareUncertain && !ride.hasIncompleteData) {
                 val badgeView = TextView(context).apply {
                     text = ride.verdict.label
                     setTextColor(Color.parseColor("#0B0F14"))
@@ -826,7 +826,7 @@ object OverlayHudManager {
                 text = if (ride.isFareUncertain) {
                     "⚠ Valor incerto na tela — não calculado"
                 } else {
-                    "⚠ Dados incompletos (só 1 trecho km/tempo)"
+                    "⚠ Dados incompletos — aguardando o outro trecho"
                 }
                 setTextColor(Color.parseColor("#FFD600"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * scale)
@@ -848,7 +848,11 @@ object OverlayHudManager {
                     buildMetricColumn(
                         context = context,
                         label = "GANHO / KM",
-                        value = if (ride.isFareUncertain) "Valor incerto" else "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km",
+                        value = when {
+                            ride.isFareUncertain -> "Valor incerto"
+                            ride.hasIncompleteData -> "—"
+                            else -> "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km"
+                        },
                         valueColor = accentHex,
                         scale = scale
                     ),
@@ -861,7 +865,7 @@ object OverlayHudManager {
                     buildMetricColumn(
                         context = context,
                         label = "GANHO / HORA",
-                        value = if (ride.isFareUncertain) "—" else "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
+                        value = if (ride.isFareUncertain || ride.hasIncompleteData) "—" else "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
                         valueColor = accentHex,
                         scale = scale
                     ),
@@ -877,7 +881,7 @@ object OverlayHudManager {
                 val incSuffix = if (ride.hasIncompleteData) " (incompleto)" else ""
                 add("${RideShareFormatter.formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min$incSuffix")
             }
-            if (targets.showOverlayNetProfit && !ride.isFareUncertain) {
+            if (targets.showOverlayNetProfit && !ride.isFareUncertain && !ride.hasIncompleteData) {
                 add("Líq: ${RideShareFormatter.formatBrl(ride.netProfit)} (-${RideShareFormatter.formatBrl(ride.estimatedCost)} desp)")
             }
         }

@@ -36,6 +36,8 @@ data class RideScanEntity(
     val decisionStatusName: String = RideDecisionStatus.PENDING.name,
     val isFareUncertain: Boolean = false,
     val hasIncompleteData: Boolean = false,
+    val completedAutomatically: Boolean = false,
+    val finalFareUnconfirmed: Boolean = false,
     val timestampMillis: Long
 ) {
     fun toDomain(): ParsedRide {
@@ -70,6 +72,8 @@ data class RideScanEntity(
             decisionStatus = decision,
             isFareUncertain = isFareUncertain,
             hasIncompleteData = hasIncompleteData,
+            completedAutomatically = completedAutomatically,
+            finalFareUnconfirmed = finalFareUnconfirmed,
             timestampMillis = timestampMillis
         )
     }
@@ -102,6 +106,8 @@ data class RideScanEntity(
             decisionStatusName = ride.decisionStatus.name,
             isFareUncertain = ride.isFareUncertain,
             hasIncompleteData = ride.hasIncompleteData,
+            completedAutomatically = ride.completedAutomatically,
+            finalFareUnconfirmed = ride.finalFareUnconfirmed,
             timestampMillis = ride.timestampMillis
         )
     }

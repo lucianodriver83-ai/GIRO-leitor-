@@ -25,6 +25,13 @@ object RideOfferParser {
         """\b(\d{1,3},\d{2})\b(?!\s*(?:/|por\s+)\s*(?:km|h|hora|min|m)\b)"""
     )
 
+    // Taxa por km declarada no próprio cartão ("R$ 2,20 por km", "R$2,40/km",
+    // "R$ 1,9/km"): usada só para checar se os trechos batem com o valor.
+    private val statedRatePerKmRegex = Regex(
+        """(?:R\s*\$|BRL)\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:/\s*km|por\s+km)""",
+        RegexOption.IGNORE_CASE
+    )
+
     // Matches: 1,8 km | 12.4 km | 850 m | 450 metros (excludes speed like 60 km/h)
     private val distanceRegex = Regex(
         """(\d{1,4}(?:[.,]\d{1,2})?)\s*(km|m|metros?)\b(?!\s*/\s*h\b)""",
@@ -203,7 +210,8 @@ object RideOfferParser {
         // Filter out inDrive counter-offer sections/chip rows while keeping explicit "Aceitar por R$ X" anchors
         val fareLinesForExtraction = filterCounterOfferLines(mergedFareLines, platform)
 
-        val distanceSourceText = lines
+        // Mesma lista filtrada em forma de linhas (para emparelhar trechos) e em texto (para os regex).
+        val distanceLines = lines
             .filterNot {
                 val isStreet = streetPrefixRegex.containsMatchIn(it) && !currencyRegex.containsMatchIn(it)
                 !isStreet && (
@@ -212,6 +220,7 @@ object RideOfferParser {
                         navNoiseRegex.containsMatchIn(it)
                     )
             }
+        val distanceSourceText = distanceLines
             .joinToString("\n")
             .ifBlank { cleaned }
 
@@ -310,17 +319,18 @@ object RideOfferParser {
         if (!isFareUncertain && mainFare <= 0.0) return null
 
         // 2. Extract distances in km (first pair = pickup, second pair = trip)
-        val distancesKm = distanceRegex.findAll(distanceSourceText).mapNotNull { match ->
-            val rawNum = parsePtNumber(match.groupValues[1]) ?: return@mapNotNull null
-            val unit = match.groupValues[2].lowercase()
-            val km = if (unit.startsWith("m")) rawNum / 1000.0 else rawNum
-            if (km in 0.05..999.0) km else null
+        val rawDistancesKm = distanceRegex.findAll(distanceSourceText).mapNotNull { match ->
+            parseDistanceMatch(match)
         }.toList()
+        // A oferta exclusiva da Uber começa com uma linha-resumo ("31 min • 12.5 km")
+        // que é o TOTAL da corrida, e não o embarque. Sem tirar essa linha, o
+        // primeiro par vira o "embarque" e todas as contas saem erradas.
+        val distancesKm = dropSummaryPair(rawDistancesKm, tolerance = 0.6)
 
         if (distancesKm.isEmpty()) return null
 
-        val pickupKm: Double
-        val tripKm: Double
+        var pickupKm: Double
+        var tripKm: Double
         if (distancesKm.size >= 2) {
             pickupKm = distancesKm[0]
             tripKm = distancesKm[1]
@@ -329,34 +339,25 @@ object RideOfferParser {
             tripKm = distancesKm[0]
         }
 
-        val effectiveKm = if (targets.includePickupInCalc) {
+        var effectiveKm = if (targets.includePickupInCalc) {
             (pickupKm + tripKm).coerceAtLeast(0.1)
         } else {
             tripKm.coerceAtLeast(0.1)
         }
 
         // 3. Extract durations in minutes in strict text order (first = pickup, second = trip)
-        val durationsMin = mutableListOf<Int>()
+        val rawDurationsMin = mutableListOf<Int>()
         combinedDurationRegex.findAll(distanceSourceText).forEach { match ->
-            val hoursStr = match.groupValues[1]
-            val minsOnlyStr = match.groupValues[5]
-            val total = if (hoursStr.isNotEmpty()) {
-                val hours = hoursStr.toIntOrNull() ?: 0
-                val mins = match.groupValues[3].ifEmpty { match.groupValues[4] }.toIntOrNull() ?: 0
-                hours * 60 + mins
-            } else {
-                minsOnlyStr.toIntOrNull() ?: 0
-            }
-            if (total in 1..600) {
-                durationsMin.add(total)
-            }
+            parseDurationMatch(match)?.let { rawDurationsMin.add(it) }
         }
+        // Mesma linha-resumo do item 2, agora nos minutos ("31 min" = 4 + 27).
+        val durationsMin = dropSummaryPair(rawDurationsMin, tolerance = 2)
 
         // If only 1 pair (distance or duration) appears, mark "dados incompletos" rather than silently assuming 0 pickup
-        val hasIncompleteData = distancesKm.size < 2 || durationsMin.size < 2
+        var hasIncompleteData = distancesKm.size < 2 || durationsMin.size < 2
 
-        val pickupMinutes: Int
-        val tripMinutes: Int
+        var pickupMinutes: Int
+        var tripMinutes: Int
         when {
             durationsMin.size >= 2 -> {
                 pickupMinutes = durationsMin[0]
@@ -372,10 +373,54 @@ object RideOfferParser {
             }
         }
 
-        val effectiveMinutes = if (targets.includePickupInCalc) {
+        var effectiveMinutes = if (targets.includePickupInCalc) {
             (pickupMinutes + tripMinutes).coerceAtLeast(1)
         } else {
             tripMinutes.coerceAtLeast(1)
+        }
+
+        // inDrive: os rótulos do mapa chegam na ordem de leitura do OCR
+        // (trecho da viagem antes do embarque), então a ordem da lista não
+        // diz qual trecho é qual. O cartão mostra "R$ 1,9/km ~1,9 km" — o
+        // valor depois de "~" é a distância até o passageiro. Emparelha
+        // duração+distância de linhas vizinhas e usa o "~" para dizer qual
+        // par é o embarque e qual é a viagem.
+        if (platform == RidePlatform.INDRIVE && distancesKm.size >= 2 && durationsMin.size >= 2) {
+            resolveInDriveLegsByAnchor(distanceLines)?.let { (pickupLeg, tripLeg) ->
+                pickupKm = pickupLeg.km
+                tripKm = tripLeg.km
+                pickupMinutes = pickupLeg.minutes
+                tripMinutes = tripLeg.minutes
+                effectiveKm = if (targets.includePickupInCalc) {
+                    (pickupKm + tripKm).coerceAtLeast(0.1)
+                } else {
+                    tripKm.coerceAtLeast(0.1)
+                }
+                effectiveMinutes = if (targets.includePickupInCalc) {
+                    (pickupMinutes + tripMinutes).coerceAtLeast(1)
+                } else {
+                    tripMinutes.coerceAtLeast(1)
+                }
+            }
+        }
+
+        // A 99 mostra "R$ 2,20 por km" no cartão de corrida longa, mas esse é
+        // o valor BASE, antes do multiplicador (x2,0) e do valor incluído
+        // (R$ 15,50): valor ÷ taxa NÃO bate com os trechos (R$ 54,89 ÷ 2,20
+        // daria ~25 km, mas os trechos somam 8,8 km). Quando a taxa declarada
+        // no cartão e os trechos discordam muito, não dá para saber qual
+        // número está certo — marca incompleto em vez de mostrar um veredito
+        // que pode estar errado. Nunca inventa uma distância total.
+        if (!isFareUncertain && distancesKm.size >= 2 && durationsMin.size >= 2) {
+            val statedRate = statedRatePerKmRegex.find(cleaned)
+                ?.groupValues?.get(1)?.let { parsePtNumber(it) }
+            if (statedRate != null && statedRate > 0.0) {
+                val legsKm = pickupKm + tripKm
+                val impliedKm = (mainFare + bonusFare) / statedRate
+                if (legsKm > 0.0 && (impliedKm / legsKm !in 0.7..1.4)) {
+                    hasIncompleteData = true
+                }
+            }
         }
 
         // 4. Extract Origin & Destination addresses/neighborhoods (for notifications & history)
@@ -404,16 +449,25 @@ object RideOfferParser {
             }
         }
 
+        // Dados incompletos (só 1 trecho) NÃO geram R$/km, R$/h, lucro nem
+        // veredito: qualquer número calculado de um trecho só é mentiroso
+        // (ex.: R$ 540,00/h e "ÓTIMA" de "1,9 km • 3 min" numa oferta de
+        // R$ 27). Zera as taxas como no valor incerto; a bolha mostra
+        // "aguardando o outro trecho" e o valor da oferta, que é conhecido.
+        // O veredito fica no neutro (MAIS OU MENOS) só para não exibir
+        // "RUIM" por causa dos zeros — a tela esconde o selo quando os
+        // dados estão incompletos.
+        val ratesBlocked = isFareUncertain || hasIncompleteData
         val totalFare = if (isFareUncertain) 0.0 else (mainFare + bonusFare)
-        val rsPerKm = if (isFareUncertain) 0.0 else (totalFare / effectiveKm)
-        val rsPerHour = if (isFareUncertain) 0.0 else (totalFare / (effectiveMinutes / 60.0))
-        val rsPerMin = if (isFareUncertain) 0.0 else (totalFare / effectiveMinutes)
-        val estimatedCost = if (isFareUncertain) 0.0 else (effectiveKm * targets.effectiveCostPerKm)
-        val netProfit = if (isFareUncertain) 0.0 else (totalFare - estimatedCost)
-        val netRsPerKm = if (isFareUncertain) 0.0 else (netProfit / effectiveKm)
-        val netRsPerHour = if (isFareUncertain) 0.0 else (netProfit / (effectiveMinutes / 60.0))
+        val rsPerKm = if (ratesBlocked) 0.0 else (totalFare / effectiveKm)
+        val rsPerHour = if (ratesBlocked) 0.0 else (totalFare / (effectiveMinutes / 60.0))
+        val rsPerMin = if (ratesBlocked) 0.0 else (totalFare / effectiveMinutes)
+        val estimatedCost = if (ratesBlocked) 0.0 else (effectiveKm * targets.effectiveCostPerKm)
+        val netProfit = if (ratesBlocked) 0.0 else (totalFare - estimatedCost)
+        val netRsPerKm = if (ratesBlocked) 0.0 else (netProfit / effectiveKm)
+        val netRsPerHour = if (ratesBlocked) 0.0 else (netProfit / (effectiveMinutes / 60.0))
 
-        val verdict = if (isFareUncertain) {
+        val verdict = if (ratesBlocked) {
             RideVerdict.ATENCAO
         } else {
             evaluateVerdict(rsPerKm, rsPerHour, targets, passengerRating)
@@ -598,6 +652,17 @@ object RideOfferParser {
                 justCapturedOriginFromMetric = false
                 continue
             }
+            // "x2,0" é o multiplicador de tarifa dinâmica da 99, e "Área de
+            // risco" é o selo de segurança do cartão — nenhum dos dois é
+            // endereço (o "x2,0" ainda seria lido como endereço por causa
+            // da vírgula).
+            if (line.matches(Regex("""(?i)^\s*x\s*\d{1,2}[.,]\d{0,2}\s*$""")) ||
+                line.contains("área de risco", ignoreCase = true)
+            ) {
+                prevWasMetricLine = false
+                justCapturedOriginFromMetric = false
+                continue
+            }
 
             val hasLetters = line.any { it.isLetter() }
             val isActionOnlyLine = explicitOfferTriggerRegex.matches(line)
@@ -679,7 +744,7 @@ object RideOfferParser {
         } else {
             ride.tripMinutes.coerceAtLeast(1)
         }
-        if (ride.isFareUncertain) {
+        if (ride.isFareUncertain || ride.hasIncompleteData) {
             return ride.copy(
                 totalKm = effectiveKm,
                 totalMinutes = effectiveMinutes,
@@ -715,7 +780,118 @@ object RideOfferParser {
         )
     }
 
+    private fun parseDistanceMatch(match: MatchResult): Double? {
+        val rawNum = parsePtNumber(match.groupValues[1]) ?: return null
+        val unit = match.groupValues[2].lowercase()
+        val km = if (unit.startsWith("m")) rawNum / 1000.0 else rawNum
+        return if (km in 0.05..999.0) km else null
+    }
+
+    private fun parseDurationMatch(match: MatchResult): Int? {
+        val hoursStr = match.groupValues[1]
+        val minsOnlyStr = match.groupValues[5]
+        val total = if (hoursStr.isNotEmpty()) {
+            val hours = hoursStr.toIntOrNull() ?: 0
+            val mins = match.groupValues[3].ifEmpty { match.groupValues[4] }.toIntOrNull() ?: 0
+            hours * 60 + mins
+        } else {
+            minsOnlyStr.toIntOrNull() ?: 0
+        }
+        return if (total in 1..600) total else null
+    }
+
+    private data class LegPair(val minutes: Int, val km: Double)
+
+    // Emparelha (minutos, km) de linhas vizinhas: o rótulo do mapa do
+    // inDrive tem "38 min" numa linha e "12,4 km" na seguinte, e o cartão
+    // da Uber tem "7 minutos (3.0 km)" na mesma linha. Linhas sem vizinho
+    // com a outra medida (ex.: "3 min." do passageiro) não formam par e
+    // são ignoradas aqui.
+    private fun extractAdjacentLegs(lines: List<String>): List<LegPair> {
+        val perLine = lines.map { line ->
+            val dur = combinedDurationRegex.find(line)?.let { parseDurationMatch(it) }
+            val dist = distanceRegex.find(line)?.let { parseDistanceMatch(it) }
+            dur to dist
+        }
+        val legs = mutableListOf<LegPair>()
+        val usedDur = BooleanArray(lines.size)
+        val usedDist = BooleanArray(lines.size)
+        for (i in lines.indices) {
+            val (dur, dist) = perLine[i]
+            if (dur != null && dist != null) {
+                legs.add(LegPair(dur, dist))
+                usedDur[i] = true
+                usedDist[i] = true
+            }
+        }
+        for (i in lines.indices) {
+            if (i + 1 >= lines.size) continue
+            val (durA, distA) = perLine[i]
+            val (durB, distB) = perLine[i + 1]
+            if (durA != null && distB != null && !usedDur[i] && !usedDist[i + 1]) {
+                legs.add(LegPair(durA, distB))
+                usedDur[i] = true
+                usedDist[i + 1] = true
+            } else if (distA != null && durB != null && !usedDist[i] && !usedDur[i + 1]) {
+                legs.add(LegPair(durB, distA))
+                usedDist[i] = true
+                usedDur[i + 1] = true
+            }
+        }
+        return legs
+    }
+
+    // inDrive: o "~X km" do cartão ("R$ 1,9/km ~1,9 km") é a distância até
+    // o passageiro. Com os 2 pares do mapa, devolve (embarque, viagem).
+    // Sem "~", sem 2 pares, ou sem par com a distância do "~", não mexe
+    // em nada (mantém a ordem da lista).
+    private fun resolveInDriveLegsByAnchor(
+        distanceLines: List<String>
+    ): Pair<LegPair, LegPair>? {
+        val anchorKm = Regex(
+            """~\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(km|m|metros?)""",
+            RegexOption.IGNORE_CASE
+        ).find(distanceLines.joinToString("\n"))?.let { m ->
+            val raw = parsePtNumber(m.groupValues[1]) ?: return null
+            if (m.groupValues[2].lowercase().startsWith("m")) raw / 1000.0 else raw
+        } ?: return null
+        val legs = extractAdjacentLegs(distanceLines)
+        if (legs.size != 2) return null
+        val pickup = legs.firstOrNull { abs(it.km - anchorKm) <= 0.05 } ?: return null
+        val trip = legs.firstOrNull { it != pickup } ?: return null
+        return pickup to trip
+    }
+
     private fun round2(v: Double): Double = (v * 100.0).roundToInt() / 100.0
+
+    // A oferta exclusiva da Uber traz primeiro uma linha-resumo com o TOTAL
+    // ("31 min • 12.5 km") e só depois os trechos de embarque e viagem
+    // ("4 min • 1.1 km" e "27 minutos • 11.4 km"). O total é, por definição,
+    // maior que cada trecho e (quase) igual à soma dos dois. Quando isso
+    // acontece, o primeiro valor é o resumo e sai da lista — os dois
+    // seguintes passam a ser embarque e viagem, na ordem certa. Com menos
+    // de 3 valores não há resumo para tirar e nada muda.
+    private fun dropSummaryPair(values: List<Double>, tolerance: Double): List<Double> {
+        if (values.size < 3) return values
+        val first = values[0]
+        val sumNextTwo = values[1] + values[2]
+        return if (first > values[1] && first > values[2] && abs(first - sumNextTwo) <= tolerance) {
+            values.drop(1)
+        } else {
+            values
+        }
+    }
+
+    private fun dropSummaryPair(values: List<Int>, tolerance: Int): List<Int> {
+        if (values.size < 3) return values
+        val first = values[0]
+        val sumNextTwo = values[1] + values[2]
+        return if (first > values[1] && first > values[2] && abs(first - sumNextTwo) <= tolerance) {
+            values.drop(1)
+        } else {
+            values
+        }
+    }
 
     private fun parsePtNumber(raw: String): Double? {
         val normalized = raw.trim().replace(",", ".")
@@ -814,7 +990,10 @@ object RideShareFormatter {
                 appendLine("Minutos embarque: ${ride.pickupMinutes} min")
                 appendLine("Minutos viagem: ${ride.tripMinutes} min")
                 appendLine("Minutos totais: ${ride.totalMinutes} min")
-                if (!ride.isFareUncertain) {
+                if (ride.hasIncompleteData) {
+                    appendLine("R$/km: — (dados incompletos — aguardando o outro trecho)")
+                    appendLine("R$/hora: — (dados incompletos — aguardando o outro trecho)")
+                } else if (!ride.isFareUncertain) {
                     appendLine("R$/km: ${formatBrl(ride.rsPerKm)}/km")
                     appendLine("R$/hora: ${formatBrl(ride.rsPerHour)}/h")
                     appendLine("Líquido: ${formatBrl(ride.netProfit)} (-${formatBrl(ride.estimatedCost)} desp)")
@@ -840,13 +1019,21 @@ object RideShareFormatter {
             appendLine("Giro Leitor • ${ride.platform.displayName} [${ride.verdict.label}$decisionSuffix]")
             if (ride.isFareUncertain) {
                 appendLine("Valor: Valor incerto (cálculo bloqueado)")
+            } else if (ride.hasIncompleteData) {
+                appendLine("Valor: ${formatBrl(ride.totalFare)} (aguardando o outro trecho)")
             } else {
                 appendLine("Valor: ${formatBrl(ride.totalFare)} | Líq: ${formatBrl(ride.netProfit)}")
                 appendLine("Ganho/km: ${formatBrl(ride.rsPerKm)}/km")
                 appendLine("Ganho/hora: ${formatBrl(ride.rsPerHour)}/h (${formatBrl(ride.rsPerMin)}/min)")
             }
             if (ride.hasIncompleteData) {
-                appendLine("Aviso: Dados incompletos (somente 1 trecho km/tempo)")
+                appendLine("Aviso: Dados incompletos (somente 1 trecho km/tempo — aguardando o outro trecho)")
+            }
+            if (ride.completedAutomatically) {
+                appendLine("Concluída automaticamente pela tela de avaliação — toque para corrigir se estiver errado")
+            }
+            if (ride.finalFareUnconfirmed) {
+                appendLine("Valor final não confirmado — confira o valor da corrida")
             }
             append("Rota: ${formatDecimal(ride.totalKm, 1)} km • ${ride.totalMinutes} min")
             ride.passengerRating?.let { rating ->
@@ -872,7 +1059,15 @@ object RideShareFormatter {
         return JSONObject().apply {
             put("idUnico", buildStableRideId(ride))
             put("situacao", ride.decisionStatus.exportSituacao)
-            put("receitaConfirmada", isCompleted && ride.totalFare > 0.0)
+            // Receita só é confirmada quando a corrida está CONCLUÍDA com
+            // valor maior que zero E o valor final foi confirmado: corrida
+            // concluída sozinha pela tela de avaliação (sem "Você ganhou"
+            // na tela) mantém o valor da oferta com
+            // finalFareUnconfirmed = true, e a receita fica NÃO confirmada
+            // até o motorista confirmar o valor na mão.
+            put("receitaConfirmada", isCompleted && ride.totalFare > 0.0 && !ride.finalFareUnconfirmed)
+            put("concluidaAutomaticamente", ride.completedAutomatically)
+            put("valorFinalNaoConfirmado", ride.finalFareUnconfirmed)
             put("dataHora", isoLocalFormat.format(Date(ride.timestampMillis)))
             put("dataHoraIso", formatLocalIsoWithOffset(ride.timestampMillis))
             put("app", ride.platform.displayName)
@@ -897,6 +1092,7 @@ object RideShareFormatter {
             put("kmViagem", round2(ride.tripKm))
             put("notaPassageiro", ride.passengerRating?.let { round2(it) } ?: JSONObject.NULL)
             put("veredito", ride.verdict.label)
+            put("dadosIncompletos", ride.hasIncompleteData)
             put("origem", ride.source.label)
         }.toString(2)
     }

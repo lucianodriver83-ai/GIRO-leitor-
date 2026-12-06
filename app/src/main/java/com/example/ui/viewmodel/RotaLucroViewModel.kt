@@ -24,6 +24,7 @@ import com.example.domain.RideDecisionStatus
 import com.example.domain.RideOfferParser
 import com.example.domain.RidePlatform
 import com.example.domain.RideShareFormatter
+import com.example.domain.LeitorNexusExport
 import com.example.domain.RideVerdict
 import com.example.service.OcrHelper
 import com.example.service.OverlayHudManager
@@ -540,7 +541,7 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
         period: RideShareFormatter.ExportPeriod
     ) {
         val state = uiState.value
-        val json = RideShareFormatter.toFinancialExportJson(
+        val json = LeitorNexusExport.toNexusBundleJson(
             rides = state.recentRides,
             expenses = state.recentExpenses,
             targets = state.targets,

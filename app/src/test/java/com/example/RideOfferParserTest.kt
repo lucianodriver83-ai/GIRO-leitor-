@@ -23,6 +23,92 @@ class RideOfferParserTest {
         includePickupInCalc = true
     )
 
+    // Referências do Luciano (06/12/2026): tarifa mínima R$ 2,00/km,
+    // meta R$ 57/h, custo R$ 0,99/km.
+    private val lucianoTargets = DriverTargets(
+        minRsPerKm = 2.00,
+        idealRsPerKm = 2.50,
+        minRsPerHour = 57.0,
+        idealRsPerHour = 65.0,
+        costPerKm = 0.99,
+        useDetailedExpenseCalc = false,
+        includePickupInCalc = true
+    )
+
+    @Test
+    fun parsesUberExclusiveOfferWithSummaryLineFirst() {
+        // Oferta real UberX Exclusivo (print do Luciano, 06/12/2026): a primeira
+        // linha "31 min • 12.5 km" é o TOTAL da corrida, e não o embarque.
+        // Sem o tratamento da linha-resumo, o leitor lia embarque 12,5 km / 31 min
+        // e mostrava R$ 2,21/km e R$ 51,53/h ("MAIS OU MENOS") em vez dos
+        // valores certos (R$ 2,40/km e R$ 58,17/h, "BOA").
+        val sample = """
+            UberX
+            Exclusivo
+            R$ 30,06
+            31 min • 12.5 km • Est. de R$2,40/km
+            +R$ 2,50 incluído
+            4 min • 1.1 km
+            Rua Manoel de Abreu, Vila Arbame, Ferraz de Vasconcelos
+            4,86 (3958)
+            27 minutos • 11.4 km
+            R. Cajueiro, 194, Revista, Suzano
+            Aceitar
+        """.trimIndent()
+
+        val result = RideOfferParser.parse(
+            sample, defaultTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(result)
+        result!!
+        assertEquals(RidePlatform.UBER, result.platform)
+        assertEquals(30.06, result.totalFare, 0.01)
+        assertEquals(0.0, result.bonusBrl, 0.01)
+        assertEquals(1.1, result.pickupKm, 0.01)
+        assertEquals(11.4, result.tripKm, 0.01)
+        assertEquals(12.5, result.totalKm, 0.01)
+        assertEquals(4, result.pickupMinutes)
+        assertEquals(27, result.tripMinutes)
+        assertEquals(31, result.totalMinutes)
+        assertEquals(2.40, result.rsPerKm, 0.02)
+        assertEquals(58.17, result.rsPerHour, 0.05)
+        assertEquals(RideVerdict.BOA, result.verdict)
+        assertEquals(4.86, result.passengerRating ?: 0.0, 0.01)
+        assertEquals("Rua Manoel de Abreu, Vila Arbame, Ferraz de Vasconcelos", result.originAddress)
+        assertEquals("R. Cajueiro, 194, Revista, Suzano", result.destinationAddress)
+    }
+
+    @Test
+    fun parsesUberExclusiveOfferWithCommaDecimals() {
+        // Mesma oferta, com vírgula decimal ("12,5 km") — tem que dar igual.
+        val sample = """
+            UberX
+            Exclusivo
+            R$ 30,06
+            31 min • 12,5 km • Est. de R$ 2,40/km
+            +R$ 2,50 incluído
+            4 min • 1,1 km
+            Rua Manoel de Abreu, Vila Arbame, Ferraz de Vasconcelos
+            4,86 (3958)
+            27 minutos • 11,4 km
+            R. Cajueiro, 194, Revista, Suzano
+            Aceitar
+        """.trimIndent()
+
+        val result = RideOfferParser.parse(
+            sample, defaultTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(result)
+        result!!
+        assertEquals(30.06, result.totalFare, 0.01)
+        assertEquals(1.1, result.pickupKm, 0.01)
+        assertEquals(11.4, result.tripKm, 0.01)
+        assertEquals(12.5, result.totalKm, 0.01)
+        assertEquals(31, result.totalMinutes)
+        assertEquals(2.40, result.rsPerKm, 0.02)
+        assertEquals(58.17, result.rsPerHour, 0.05)
+    }
+
     @Test
     fun parsesUberOfferWithPickupTripAndAddresses() {
         val sample = """
@@ -502,6 +588,13 @@ class RideOfferParserTest {
         assertEquals(0.0, parsed.pickupKm, 0.001)
         assertEquals(8.0, parsed.tripKm, 0.001)
         assertEquals(20, parsed.totalMinutes)
+        // Depois da correção do inDrive (06/12/2026): dados incompletos não
+        // geram R$/km, R$/h, lucro nem veredito — o "R$ 540,00/h ÓTIMA" de
+        // 1 trecho só não pode mais acontecer.
+        assertEquals(0.0, parsed.rsPerKm, 0.001)
+        assertEquals(0.0, parsed.rsPerHour, 0.001)
+        assertEquals(0.0, parsed.netProfit, 0.001)
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
     }
 
     @Test
@@ -690,5 +783,559 @@ class RideOfferParserTest {
         )!!
         assertEquals(RidePlatform.NINE_NINE, parsed99.platform)
         assertEquals(21.60, parsed99.totalFare, 0.01)
+    }
+
+    @Test
+    fun inDrive27AccessibilityShowsIncompleteWithoutRatesOrVerdict() {
+        // Foto 1000146339 (print do Luciano, 06/12/2026): a bolha mostrava
+        // "Dados incompletos" E AO MESMO TEMPO "R$ 14,21/km", "R$ 540,00/h"
+        // e "ÓTIMA" — calculados de um trecho só (1,9 km • 3 min). Os
+        // rótulos do mapa (6 min / 1,9 km e 38 min / 12,4 km) não estão na
+        // árvore de acessibilidade: só o cartão chega ao leitor. Depois da
+        // correção, 1 trecho só = sem R$/km, sem R$/h, sem selo de veredito.
+        val sample = """
+            Pedido de viagem
+            R$ 1,9/km ~1,9 km
+            R$ 27
+            katia
+            4.83
+            (119)
+            3 min.
+            Rua Cláudio Ptolomeu 968 (Jardim Coimbra)
+            Rua Manoel de Castilho, 218 (Itaim Paulista, São Paulo - SP)
+            PIX
+            Aceitar por R$ 27
+            Ofereça sua tarifa
+            R$ 30
+            R$ 33
+            R$ 36
+            Fechar
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.ACCESSIBILITY, "sinet.startup.inDriver"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.INDRIVE, parsed.platform)
+        assertEquals(27.00, parsed.totalFare, 0.01)
+        assertTrue(parsed.hasIncompleteData)
+        assertEquals(0.0, parsed.pickupKm, 0.001)
+        assertEquals(1.9, parsed.tripKm, 0.01)
+        assertEquals(0, parsed.pickupMinutes)
+        assertEquals(3, parsed.tripMinutes)
+        assertEquals(0.0, parsed.rsPerKm, 0.001)
+        assertEquals(0.0, parsed.rsPerHour, 0.001)
+        assertEquals(0.0, parsed.netProfit, 0.001)
+        // Veredito interno neutro; a bolha esconde o selo quando incompleto.
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
+        assertEquals(4.83, parsed.passengerRating ?: 0.0, 0.01)
+        assertEquals("Rua Cláudio Ptolomeu 968 (Jardim Coimbra)", parsed.originAddress)
+        assertEquals("Rua Manoel de Castilho, 218 (Itaim Paulista, São Paulo - SP)", parsed.destinationAddress)
+    }
+
+    @Test
+    fun inDrive27WithBothMapLegsCalculatesCorrectTotals() {
+        // Mesma oferta da foto 1000146340 (sem a bolha): com os 2 trechos
+        // visíveis (OCR da tela inteira, ordem de leitura de cima para
+        // baixo — viagem antes do embarque), a conta certa é 14,3 km /
+        // 44 min → R$ 1,89/km e R$ 36,82/h. Abaixo das referências do
+        // Luciano (R$ 2,00/km e R$ 57/h): não compensa. O "~1,9 km" do
+        // cartão diz qual par é o embarque.
+        val sample = """
+            Pedido de viagem
+            38 min
+            12,4 km
+            6 min
+            1,9 km
+            R$ 1,9/km ~1,9 km
+            R$ 27
+            katia
+            4.83
+            (119)
+            3 min.
+            Rua Cláudio Ptolomeu 968 (Jardim Coimbra)
+            Rua Manoel de Castilho, 218 (Itaim Paulista, São Paulo - SP)
+            PIX
+            Aceitar por R$ 27
+            Ofereça sua tarifa
+            R$ 30
+            R$ 33
+            R$ 36
+            Fechar
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.PHOTO_OCR, "sinet.startup.inDriver"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.INDRIVE, parsed.platform)
+        assertEquals(27.00, parsed.totalFare, 0.01)
+        assertEquals(false, parsed.hasIncompleteData)
+        assertEquals(1.9, parsed.pickupKm, 0.01)
+        assertEquals(12.4, parsed.tripKm, 0.01)
+        assertEquals(6, parsed.pickupMinutes)
+        assertEquals(38, parsed.tripMinutes)
+        assertEquals(14.3, parsed.totalKm, 0.01)
+        assertEquals(44, parsed.totalMinutes)
+        assertEquals(1.89, parsed.rsPerKm, 0.01)
+        assertEquals(36.82, parsed.rsPerHour, 0.05)
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
+        assertEquals(4.83, parsed.passengerRating ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun inDrive88WithBothMapLegsCalculatesCorrectTotals() {
+        // Foto 1000146163 (print do Luciano, 06/12/2026): inDrive R$ 88,
+        // "R$ 1,6/km ~823 m", embarque 3 min / 823 m, viagem 70 min /
+        // 55,8 km → 56,6 km / 73 min → R$ 1,55/km e R$ 72,33/h. R$/h ok,
+        // mas R$/km abaixo da mínima de R$ 2,00 — e viagem longa, com risco
+        // de volta vazia.
+        val sample = """
+            Pedido de viagem
+            3 min
+            823 m
+            70 min
+            55,8 km
+            R$ 1,6/km ~823 m
+            R$ 88
+            Preço justo
+            Talyta
+            5.0 (6)
+            3 min.
+            Rua João Barbosa Ortiz, 196 (Vila Buenos Aires, São Paulo - SP)
+            Estrada Elias Alves da Costa, 1000
+            Aceitar por R$ 88
+            Ofereça sua tarifa
+            Fechar
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.PHOTO_OCR, "sinet.startup.inDriver"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.INDRIVE, parsed.platform)
+        assertEquals(88.00, parsed.totalFare, 0.01)
+        assertEquals(false, parsed.hasIncompleteData)
+        assertEquals(0.823, parsed.pickupKm, 0.01)
+        assertEquals(55.8, parsed.tripKm, 0.01)
+        assertEquals(3, parsed.pickupMinutes)
+        assertEquals(70, parsed.tripMinutes)
+        assertEquals(56.62, parsed.totalKm, 0.01)
+        assertEquals(73, parsed.totalMinutes)
+        assertEquals(1.55, parsed.rsPerKm, 0.01)
+        assertEquals(72.33, parsed.rsPerHour, 0.05)
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
+        assertEquals(5.0, parsed.passengerRating ?: 0.0, 0.01)
+        assertEquals("Rua João Barbosa Ortiz, 196 (Vila Buenos Aires, São Paulo - SP)", parsed.originAddress)
+        assertEquals("Estrada Elias Alves da Costa, 1000", parsed.destinationAddress)
+    }
+
+    @Test
+    fun nineNineLongRideWithConflictingLegsIsMarkedIncomplete() {
+        // Foto 1000146165 (print do Luciano, 06/12/2026): 99 "Corrida
+        // longa" R$ 54,89, "R$ 2,20 por km", x2,0, "R$ 15,50 incluídos",
+        // embarque 5Min (2,5km), viagem 32Min (6,3km). Os trechos somam
+        // 8,8 km, mas R$ 54,89 ÷ R$ 2,20 daria ~25 km: a taxa do cartão é
+        // o valor BASE, antes do multiplicador e do valor incluído, então
+        // valor ÷ taxa não bate com os trechos. O leitor não chuta: marca
+        // incompleto (sem R$/km, sem R$/h, sem veredito) em vez de mostrar
+        // o "ÓTIMA" de R$ 6,24/km que mostrava antes.
+        val sample = """
+            Corrida longa
+            R$54,89
+            R$2,20 por km
+            x2,0
+            R$15,50 incluídos
+            4,8
+            12 corridas
+            Cartão Verif.
+            5Min (2,5km)
+            Shopping Penha, R. Dr. João Ribeiro, 304 - Penha de França
+            32Min (6,3km)
+            Área de risco
+            Estação Prefeito Saladino
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.ACCESSIBILITY, "com.taxis99"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.NINE_NINE, parsed.platform)
+        assertEquals(54.89, parsed.totalFare, 0.01)
+        assertTrue(parsed.hasIncompleteData)
+        assertEquals(2.5, parsed.pickupKm, 0.01)
+        assertEquals(6.3, parsed.tripKm, 0.01)
+        assertEquals(5, parsed.pickupMinutes)
+        assertEquals(32, parsed.tripMinutes)
+        assertEquals(0.0, parsed.rsPerKm, 0.001)
+        assertEquals(0.0, parsed.rsPerHour, 0.001)
+        assertEquals(0.0, parsed.netProfit, 0.001)
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
+        assertEquals("Shopping Penha, R. Dr. João Ribeiro, 304 - Penha de França", parsed.originAddress)
+        assertEquals("Estação Prefeito Saladino", parsed.destinationAddress)
+    }
+
+    @Test
+    fun nineNineLongRideCroppedCardIsAlsoMarkedIncomplete() {
+        // Foto 1000146164: o mesmo cartão da 99, cortado (sem o destino
+        // visível e com "Recorrente / CPF/Cartão" no lugar de "12 corridas
+        // / Cartão Verif."). A inconsistência é a mesma e o resultado
+        // também: incompleto, sem taxas e sem veredito.
+        val sample = """
+            Corrida longa
+            R$54,89
+            R$2,20 por km
+            x2,0
+            R$15,50 incluídos
+            4,8
+            Recorrente
+            CPF/Cartão
+            5Min (2,5km)
+            Shopping Penha, R. Dr. João Ribeiro, 304 - Penha de França
+            32Min (6,3km)
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.PHOTO_OCR, "com.taxis99"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.NINE_NINE, parsed.platform)
+        assertEquals(54.89, parsed.totalFare, 0.01)
+        assertTrue(parsed.hasIncompleteData)
+        assertEquals(2.5, parsed.pickupKm, 0.01)
+        assertEquals(6.3, parsed.tripKm, 0.01)
+        assertEquals(0.0, parsed.rsPerKm, 0.001)
+        assertEquals(0.0, parsed.rsPerHour, 0.001)
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
+        assertEquals("Shopping Penha, R. Dr. João Ribeiro, 304 - Penha de França", parsed.originAddress)
+        assertEquals("", parsed.destinationAddress)
+    }
+
+    @Test
+    fun uberExclusiveWithoutSummaryLineDoesNotDropLegs() {
+        // Foto 1000146162 (print do Luciano, 06/12/2026): UberX Exclusivo
+        // R$ 13,13 SEM linha-resumo — só 2 pares ("7 minutos (3.0 km)" e
+        // "Viagem de 10 minutos (5.6 km)"). A correção da rodada anterior
+        // (tirar a linha-resumo) só age com 3+ valores e não pode disparar
+        // aqui: embarque 3,0 km / 7 min, viagem 5,6 km / 10 min → 8,6 km /
+        // 17 min → R$ 1,53/km e R$ 46,34/h, abaixo das referências do
+        // Luciano: não compensa.
+        val sample = """
+            UberX
+            Exclusivo
+            R$ 13,13
+            4,83
+            7 minutos (3.0 km) de distância
+            Av. Lineu Machado, Henrique Jorge, Bonsucesso e arredores
+            Viagem de 10 minutos (5.6 km)
+            Rua São Francisco, 763 - Siqueira - Fortaleza - CE, 60546-120
+            Aceitar
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.UBER, parsed.platform)
+        assertEquals(13.13, parsed.totalFare, 0.01)
+        assertEquals(false, parsed.hasIncompleteData)
+        assertEquals(3.0, parsed.pickupKm, 0.01)
+        assertEquals(5.6, parsed.tripKm, 0.01)
+        assertEquals(7, parsed.pickupMinutes)
+        assertEquals(10, parsed.tripMinutes)
+        assertEquals(8.6, parsed.totalKm, 0.01)
+        assertEquals(17, parsed.totalMinutes)
+        assertEquals(1.53, parsed.rsPerKm, 0.01)
+        assertEquals(46.34, parsed.rsPerHour, 0.05)
+        assertEquals(RideVerdict.RECUSAR, parsed.verdict)
+        assertEquals(4.83, parsed.passengerRating ?: 0.0, 0.01)
+        assertEquals("Av. Lineu Machado, Henrique Jorge, Bonsucesso e arredores", parsed.originAddress)
+        assertEquals("Rua São Francisco, 763 - Siqueira - Fortaleza - CE, 60546-120", parsed.destinationAddress)
+    }
+
+    // ---- Exemplos coletados nas redes sociais (06/12/2026) ----
+
+    @Test
+    fun parsesSocialUberExclusiveDotDecimals2765() {
+        // UberX Exclusivo, print de matéria do 55content (verificação de
+        // passageiros): decimais com PONTO ("0.3 km", "5.9 km"), sem
+        // linha-resumo. Total 6,2 km / 25 min -> R$ 4,46/km, R$ 66,36/h.
+        val sample = """
+            UberX
+            Exclusivo
+            R$ 27,65
+            4.94
+            Verificado
+            1 min (0.3 km)
+            Avenida Thomas Edison 1001, Barra Funda
+            24 min (5.9 km)
+            Avenida Angélica, 366, Santa Cecília
+            Aceitar
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.UBER, parsed.platform)
+        assertEquals(27.65, parsed.totalFare, 0.01)
+        assertEquals(false, parsed.hasIncompleteData)
+        assertEquals(0.3, parsed.pickupKm, 0.01)
+        assertEquals(5.9, parsed.tripKm, 0.01)
+        assertEquals(6.2, parsed.totalKm, 0.01)
+        assertEquals(1, parsed.pickupMinutes)
+        assertEquals(24, parsed.tripMinutes)
+        assertEquals(25, parsed.totalMinutes)
+        assertEquals(4.46, parsed.rsPerKm, 0.01)
+        assertEquals(66.36, parsed.rsPerHour, 0.05)
+        assertEquals(RideVerdict.OTIMA, parsed.verdict)
+        assertEquals(4.94, parsed.passengerRating ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun parsesSocialUberExclusiveDotDecimals1961() {
+        // UberX, print da Pegga (Porto Alegre): decimais com PONTO
+        // ("4.7 km", "11.6 km"), sem linha-resumo. Total 16,3 km / 34 min
+        // -> R$ 1,20/km, R$ 34,61/h: abaixo da mínima e da meta (RUIM).
+        // Os R$ 1,20/km e R$ 34,61/h do selo vermelho da Pegga no print
+        // batem com a conta do leitor.
+        val sample = """
+            UberX
+            R$ 19,61
+            4,94 (331)
+            Verificado
+            +10% de ganhos Uber Pro
+            9 minutos (4.7 km) de distância
+            Avenida Bento Gonçalves, Zona Leste
+            Viagem de 25 minutos (11.6 km)
+            Beco Império, 241 - Vila Nova, Porto Alegre - RS, 91750-730, Brasil
+            Selecionar
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.UBER, parsed.platform)
+        assertEquals(19.61, parsed.totalFare, 0.01)
+        assertEquals(false, parsed.hasIncompleteData)
+        assertEquals(4.7, parsed.pickupKm, 0.01)
+        assertEquals(11.6, parsed.tripKm, 0.01)
+        assertEquals(16.3, parsed.totalKm, 0.01)
+        assertEquals(9, parsed.pickupMinutes)
+        assertEquals(25, parsed.tripMinutes)
+        assertEquals(34, parsed.totalMinutes)
+        assertEquals(1.20, parsed.rsPerKm, 0.01)
+        assertEquals(34.61, parsed.rsPerHour, 0.05)
+        assertEquals(RideVerdict.RECUSAR, parsed.verdict)
+    }
+
+    @Test
+    fun parsesSocialUberExclusiveCommaDecimals700() {
+        // UberX Exclusivo, print da Pegga (Santa Maria/DF): decimais com
+        // VÍRGULA ("0,3 km", "1,9 km"). Total 2,2 km / 7 min -> R$ 3,18/km,
+        // R$ 60,00/h: seria BOA, mas a nota 4,63 (< 4,70) rebaixa para
+        // MAIS OU MENOS.
+        val sample = """
+            UberX
+            Exclusivo
+            R$ 7
+            4,63 (316)
+            2 minutos (0,3 km) de distância
+            QR 213 Conjunto D E, Santa Maria Norte
+            Viagem de 5 minutos (1,9 km)
+            CL 417 - Lt A - Santa Maria, Brasília - DF, 72547-240, Brasil
+            Aceitar
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.UBER, parsed.platform)
+        assertEquals(7.0, parsed.totalFare, 0.01)
+        assertEquals(false, parsed.hasIncompleteData)
+        assertEquals(0.3, parsed.pickupKm, 0.01)
+        assertEquals(1.9, parsed.tripKm, 0.01)
+        assertEquals(2.2, parsed.totalKm, 0.01)
+        assertEquals(2, parsed.pickupMinutes)
+        assertEquals(5, parsed.tripMinutes)
+        assertEquals(7, parsed.totalMinutes)
+        assertEquals(3.18, parsed.rsPerKm, 0.01)
+        assertEquals(60.00, parsed.rsPerHour, 0.05)
+        assertEquals(4.63, parsed.passengerRating ?: 0.0, 0.01)
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
+    }
+
+    @Test
+    fun flagsSocial99LongRideStatedRateMismatchAsIncomplete() {
+        // 99 "Corrida Longa", mockup oficial da 99 (mesmo cartão do print
+        // do Luciano): R$ 54,89 com "R$2,20 por km", x2,0 e "+R$15,50".
+        // A taxa é a BASE, antes do multiplicador e do valor incluído:
+        // R$ 54,89 ÷ 2,20 daria ~25 km, mas os trechos somam 8,8 km.
+        // Como não dá para saber qual número está certo, marca incompleto
+        // e zera as taxas — e os R$ 15,50 NÃO somam na tarifa (já estão
+        // dentro dos R$ 54,89).
+        val sample = """
+            Corrida Longa
+            R$54,89
+            R$2,20 por km
+            x2,0
+            +R$15,50
+            4,8
+            Recorrente
+            CPF/Cartão
+            5Min (2,5km)
+            Shopping Penha, R. Dr. João Ribeiro, 304 - Penha de França
+            32Min (6,3km)
+            Estação Prefeito Saladino Tamanduateí 4, Santo André
+            Aceitar
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.ACCESSIBILITY, "com.taxis99"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.NINE_NINE, parsed.platform)
+        assertEquals(54.89, parsed.totalFare, 0.01)
+        assertEquals(0.0, parsed.bonusBrl, 0.01)
+        assertEquals(2.5, parsed.pickupKm, 0.01)
+        assertEquals(6.3, parsed.tripKm, 0.01)
+        assertEquals(8.8, parsed.totalKm, 0.01)
+        assertEquals(37, parsed.totalMinutes)
+        assertTrue(parsed.hasIncompleteData)
+        assertEquals(0.0, parsed.rsPerKm, 0.001)
+        assertEquals(0.0, parsed.rsPerHour, 0.001)
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
+    }
+
+    @Test
+    fun parsesSocial99OfferWithMeters662() {
+        // 99, print de matéria (Diadema/SP): embarque em METROS ("662m") e
+        // taxa declarada "R$2,03/km" que bate com os trechos (R$ 7,66 ÷
+        // 3,762 km = R$ 2,04/km). Os "R$0,16 incluídos" e "R$1,55" não
+        // viram tarifa: a tarifa é R$ 7,66. Total 3,762 km / 17 min ->
+        // R$ 2,04/km, R$ 27,04/h (MAIS OU MENOS: km ok, hora baixa).
+        val sample = """
+            Toque para aceitar a corrida
+            R$7,66
+            R$2,03/km
+            R$0,16 incluídos
+            R$1,55
+            Passageiro novo
+            5min (662m)
+            Hospital Estadual de Diadema, Rua José Bonifácio, 1641 - Serraria
+            12min (3,1km)
+            Shopping Praça da Moça, R. Manoel da Nóbrega, 712 - Centro
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.ACCESSIBILITY, "com.taxis99"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.NINE_NINE, parsed.platform)
+        assertEquals(7.66, parsed.totalFare, 0.01)
+        assertEquals(false, parsed.hasIncompleteData)
+        assertEquals(0.662, parsed.pickupKm, 0.01)
+        assertEquals(3.1, parsed.tripKm, 0.01)
+        assertEquals(3.762, parsed.totalKm, 0.01)
+        assertEquals(5, parsed.pickupMinutes)
+        assertEquals(12, parsed.tripMinutes)
+        assertEquals(17, parsed.totalMinutes)
+        assertEquals(2.04, parsed.rsPerKm, 0.01)
+        assertEquals(27.04, parsed.rsPerHour, 0.05)
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
+    }
+
+    @Test
+    fun parsesSocial99PopLowFareAreaRisco() {
+        // 99Pop, print real (São Gonçalo/RJ): "Locais em áreas perigosas",
+        // R$ 7,50 com "R$1,73 por km" declarado (trechos: 4,4 km -> R$ 1,70/km,
+        // dentro da tolerância). Total 4,4 km / 15 min -> R$ 1,70/km,
+        // R$ 30,00/h (MAIS OU MENOS, no limite da mínima).
+        val sample = """
+            Locais em áreas perigosas
+            4,88 ★
+            755 corridas
+            99Pop
+            CPF
+            Cartão verif.
+            R$7,50
+            R$1,73 por km
+            5min · 1,4km
+            rua emílio monte verde, 365, São Gonçalo
+            10min · 3km
+            R. Francisco José da Cunha - Salgueiro
+            Aceitar
+            9 s
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.ACCESSIBILITY, "com.taxis99"
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.NINE_NINE, parsed.platform)
+        assertEquals(7.50, parsed.totalFare, 0.01)
+        assertEquals(false, parsed.hasIncompleteData)
+        assertEquals(1.4, parsed.pickupKm, 0.01)
+        assertEquals(3.0, parsed.tripKm, 0.01)
+        assertEquals(4.4, parsed.totalKm, 0.01)
+        assertEquals(5, parsed.pickupMinutes)
+        assertEquals(10, parsed.tripMinutes)
+        assertEquals(15, parsed.totalMinutes)
+        assertEquals(1.70, parsed.rsPerKm, 0.01)
+        assertEquals(30.00, parsed.rsPerHour, 0.05)
+        assertEquals(4.88, parsed.passengerRating ?: 0.0, 0.01)
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
+    }
+
+    @Test
+    fun flagsUnsupportedAppWithoutTimesAsIncomplete() {
+        // Mob Simples (app de BH, fora do escopo Uber/99/inDrive), print do
+        // blog bhmob: R$ 37,35, viagem 12,7 km e embarque 0,5 km, mas SEM
+        // nenhum tempo na tela. Sem tempos não há R$/h honesto: marca
+        // incompleto e zera as taxas. Os trechos vêm trocados (a viagem
+        // aparece antes do embarque no texto), mas o total 13,2 km está
+        // certo. Limitação conhecida, sem correção: o app não é suportado.
+        val sample = """
+            VOCÊ RECEBE
+            R$ 37,35
+            R$ 2,94/km
+            12,7 km de viagem
+            ATÉ O PASSAGEIRO 0,5 km
+            Av. Afonso Pena, 1500 - Centro, Belo Horizonte
+            DESTINO
+            Praça da Savassi, Belo Horizonte
+            Larissa Campos
+            Selfie enviada
+            Recusar
+            Aceitar corrida
+            24 segundos
+        """.trimIndent()
+
+        val parsed = RideOfferParser.parse(
+            sample, lucianoTargets, ReadSource.PHOTO_OCR, null
+        )
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(RidePlatform.GENERIC, parsed.platform)
+        assertEquals(37.35, parsed.totalFare, 0.01)
+        assertEquals(13.2, parsed.totalKm, 0.01)
+        assertTrue(parsed.hasIncompleteData)
+        assertEquals(0.0, parsed.rsPerKm, 0.001)
+        assertEquals(0.0, parsed.rsPerHour, 0.001)
+        assertEquals(RideVerdict.ATENCAO, parsed.verdict)
     }
 }

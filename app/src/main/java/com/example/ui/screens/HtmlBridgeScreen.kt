@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.domain.RideShareFormatter
+import com.example.domain.LeitorNexusExport
 import com.example.ui.viewmodel.ReaderUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,7 +78,7 @@ fun HtmlBridgeScreen(
         """.trimIndent()
         wv?.evaluateJavascript(acceptedJs, null)
 
-        val bundleJson = RideShareFormatter.toFinancialExportJson(
+        val bundleJson = LeitorNexusExport.toNexusBundleJson(
             rides = uiState.recentRides,
             expenses = uiState.recentExpenses,
             targets = uiState.targets,

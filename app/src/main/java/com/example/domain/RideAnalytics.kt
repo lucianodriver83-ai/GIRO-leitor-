@@ -7,8 +7,13 @@ object RideAnalytics {
 
     fun computeHourlyStats(rides: List<ParsedRide>): List<HourlyEarningsStat> {
         if (rides.isEmpty()) return emptyList()
+        // Leituras incompletas ou com valor incerto têm R$/km e R$/h zerados:
+        // fora das médias, senão puxam "melhores horários" e comparativos
+        // para baixo sem motivo.
+        val ratedRides = rides.filter { !it.isFareUncertain && !it.hasIncompleteData }
+        if (ratedRides.isEmpty()) return emptyList()
         val cal = Calendar.getInstance()
-        val byHour = rides.groupBy { ride ->
+        val byHour = ratedRides.groupBy { ride ->
             cal.timeInMillis = ride.timestampMillis
             cal.get(Calendar.HOUR_OF_DAY)
         }
@@ -44,8 +49,12 @@ object RideAnalytics {
 
     fun computePlatformComparison(rides: List<ParsedRide>): List<PlatformComparisonStat> {
         if (rides.isEmpty()) return emptyList()
+        // Mesmo motivo do computeHourlyStats: só entram nas médias as
+        // corridas com R$/km e R$/h calculados de verdade.
+        val ratedRides = rides.filter { !it.isFareUncertain && !it.hasIncompleteData }
+        if (ratedRides.isEmpty()) return emptyList()
         val cal = Calendar.getInstance()
-        return rides
+        return ratedRides
             .groupBy { it.platform }
             .entries
             .map { (platform, pRides) ->
@@ -75,7 +84,7 @@ object RideAnalytics {
         val grouped = linkedMapOf<String, MutableList<ParsedRide>>()
         val displayNames = hashMapOf<String, String>()
 
-        for (ride in rides) {
+        for (ride in rides.filter { !it.isFareUncertain && !it.hasIncompleteData }) {
             val rawRegion = extractRegionName(ride.originAddress)
                 .ifBlank { extractRegionName(ride.destinationAddress) }
             if (rawRegion.isBlank()) continue
@@ -118,7 +127,7 @@ object RideAnalytics {
      * Prefers non-rejected rides, then higher net hourly + per-km profitability.
      */
     fun pickBestOfferPlatform(rides: List<ParsedRide>): RidePlatform? {
-        val validRides = rides.filter { !it.isFareUncertain && it.totalFare > 0.0 }
+        val validRides = rides.filter { !it.isFareUncertain && !it.hasIncompleteData && it.totalFare > 0.0 }
         if (validRides.size < 2) return null
         val winner = validRides.maxByOrNull { ride ->
             val verdictBonus = when (ride.verdict) {

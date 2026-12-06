@@ -17,6 +17,14 @@ interface RideScanDao {
     @Query("UPDATE ride_scans SET decisionStatusName = :statusName WHERE id = :id")
     suspend fun updateDecisionStatus(id: Long, statusName: String)
 
+    /**
+     * Mudança feita na mão pelo motorista: a escolha manual sempre vence
+     * a automática, então limpa os dois marcadores de conclusão
+     * automática junto com o status.
+     */
+    @Query("UPDATE ride_scans SET decisionStatusName = :statusName, completedAutomatically = 0, finalFareUnconfirmed = 0 WHERE id = :id")
+    suspend fun updateDecisionManual(id: Long, statusName: String)
+
     @Query("DELETE FROM ride_scans WHERE id = :id")
     suspend fun deleteById(id: Long)
 

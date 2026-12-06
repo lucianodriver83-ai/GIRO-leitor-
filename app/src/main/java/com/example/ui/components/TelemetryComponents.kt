@@ -255,7 +255,7 @@ fun LatestRideTelemetryCard(
                             modifier = Modifier.testTag("passenger_rating_badge")
                         )
                     }
-                    if (!ride.isFareUncertain) {
+                    if (!ride.isFareUncertain && !ride.hasIncompleteData) {
                         VerdictBadge(verdict = ride.verdict)
                     }
                 }
@@ -292,15 +292,19 @@ fun LatestRideTelemetryCard(
             ) {
                 TelemetryMetricTile(
                     label = "GANHO / KM",
-                    value = if (ride.isFareUncertain) "Valor incerto" else "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km",
-                    subtext = if (ride.isFareUncertain) "Sem cálculo" else "Líq: ${RideShareFormatter.formatBrl(ride.netRsPerKm)}/km",
+                    value = when {
+                        ride.isFareUncertain -> "Valor incerto"
+                        ride.hasIncompleteData -> "—"
+                        else -> "${RideShareFormatter.formatBrl(ride.rsPerKm)}/km"
+                    },
+                    subtext = if (ride.isFareUncertain || ride.hasIncompleteData) "Sem cálculo" else "Líq: ${RideShareFormatter.formatBrl(ride.netRsPerKm)}/km",
                     accent = accent,
                     modifier = Modifier.weight(1f)
                 )
                 TelemetryMetricTile(
                     label = "GANHO / HORA",
-                    value = if (ride.isFareUncertain) "—" else "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
-                    subtext = if (ride.isFareUncertain) "Sem cálculo" else "${RideShareFormatter.formatBrl(ride.rsPerMin)}/min",
+                    value = if (ride.isFareUncertain || ride.hasIncompleteData) "—" else "${RideShareFormatter.formatBrl(ride.rsPerHour)}/h",
+                    subtext = if (ride.isFareUncertain || ride.hasIncompleteData) "Sem cálculo" else "${RideShareFormatter.formatBrl(ride.rsPerMin)}/min",
                     accent = accent,
                     modifier = Modifier.weight(1f)
                 )

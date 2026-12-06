@@ -12,6 +12,8 @@ import com.example.RotaLucroApp
 import com.example.domain.ReadSource
 import com.example.domain.RideOfferParser
 import com.example.domain.RidePlatform
+import com.example.domain.TripEndDetector
+import com.example.domain.TripEndEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +30,12 @@ class RideReaderAccessibilityService : AccessibilityService() {
     private val lastScanByPkg = ConcurrentHashMap<String, Long>()
     private val pendingRetryJobs = ConcurrentHashMap<String, Job>()
     private val lastAnalyzedByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
+    // Telas de fim de viagem disparam vários eventos seguidos (a tela de
+    // avaliação muda enquanto o motorista toca nas estrelas): sem essa
+    // trava, cada evento leria o banco de novo. A marcação em si já é
+    // idempotente — depois de concluída/recusada, a corrida não está mais
+    // ACEITA e o detector não acha mais nada para marcar.
+    private val lastTripEndHandledAt = ConcurrentHashMap<Pair<RidePlatform, com.example.domain.TripEndEventKind>, Long>()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -179,6 +187,23 @@ class RideReaderAccessibilityService : AccessibilityService() {
     ): Boolean {
         var matchedAny = false
         for ((windowPkg, visibleText, fullText) in windowPayloads) {
+            // Primeiro: fim de viagem. A tela de avaliação ("Avalie o
+            // passageiro"), o resumo ("Você ganhou R$ X") e o cancelamento
+            // nunca são ofertas — e a oferta sozinha nunca conclui nada.
+            // Só depois disso o texto vai para o parser de ofertas.
+            val screenText = if (visibleText.length >= 8) visibleText else fullText
+            val tripEnd = TripEndDetector.detect(screenText, windowPkg)
+                ?: if (fullText != visibleText && fullText.length >= 8) {
+                    TripEndDetector.detect(fullText, windowPkg)
+                } else {
+                    null
+                }
+            if (tripEnd != null) {
+                handleTripEndEvent(app, freshTargets, tripEnd)
+                matchedAny = true
+                continue
+            }
+
             val parsed = RideOfferParser.parse(
                 rawText = visibleText,
                 targets = freshTargets,
@@ -241,6 +266,64 @@ class RideReaderAccessibilityService : AccessibilityService() {
             RideNotificationHelper.showRideAlertNotification(this@RideReaderAccessibilityService, saved)
         }
         return matchedAny
+    }
+
+    /**
+     * Age sobre uma tela de fim de viagem (avaliação, resumo ou
+     * cancelamento) detectada pelo [TripEndDetector]:
+     * - Avaliação/resumo: marca a corrida ACEITA mais recente da mesma
+     *   plataforma como CONCLUÍDA (com o valor final do resumo quando ele
+     *   aparece e é plausível; sem valor, mantém o valor da oferta e deixa
+     *   a receita sem confirmar).
+     * - Cancelamento: marca a corrida ACEITA mais recente como RECUSADA.
+     * - Sem corrida aceita correspondente: não faz nada, só registra no
+     *   diagnóstico para conferir no aparelho.
+     * Nunca toca em corrida vista, recusada ou já concluída — a escolha
+     * manual sempre vence a automática.
+     */
+    private suspend fun handleTripEndEvent(
+        app: RotaLucroApp,
+        targets: com.example.domain.DriverTargets,
+        event: TripEndEvent
+    ) {
+        val now = System.currentTimeMillis()
+        val throttleKey = event.platform to event.kind
+        val lastHandled = lastTripEndHandledAt[throttleKey] ?: 0L
+        if (now - lastHandled < 60_000L) return
+        lastTripEndHandledAt[throttleKey] = now
+
+        val ride = app.rideRepository.findAcceptedRideForTripEnd(event.platform, now)
+        if (ride == null) {
+            app.rideRepository.recordRawOfferDiagnostic(
+                com.example.domain.OfferDiagnosticRecord(
+                    timestampMillis = now,
+                    packageName = "",
+                    source = ReadSource.ACCESSIBILITY,
+                    platform = event.platform,
+                    rawText = event.rawText.trim().take(4000),
+                    parsedRide = null
+                )
+            )
+            return
+        }
+
+        when (event.kind) {
+            com.example.domain.TripEndEventKind.CANCELLATION -> {
+                app.rideRepository.markRideRefusedAutomatically(ride.id)?.let { updated ->
+                    RideNotificationHelper.showTripEndNotification(this, updated, wasCancelled = true)
+                }
+            }
+            com.example.domain.TripEndEventKind.RATING_SCREEN -> {
+                app.rideRepository.markRideCompletedAutomatically(ride.id, null, targets)?.let { updated ->
+                    RideNotificationHelper.showTripEndNotification(this, updated, wasCancelled = false)
+                }
+            }
+            com.example.domain.TripEndEventKind.TRIP_SUMMARY -> {
+                app.rideRepository.markRideCompletedAutomatically(ride.id, event.finalFareBrl, targets)?.let { updated ->
+                    RideNotificationHelper.showTripEndNotification(this, updated, wasCancelled = false)
+                }
+            }
+        }
     }
 
     override fun onInterrupt() {

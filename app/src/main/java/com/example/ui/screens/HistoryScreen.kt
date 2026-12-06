@@ -74,6 +74,7 @@ import com.example.domain.PlatformComparisonStat
 import com.example.domain.RegionEarningsStat
 import com.example.domain.RideDecisionStatus
 import com.example.domain.RideShareFormatter
+import com.example.domain.LeitorNexusExport
 import com.example.ui.components.AddExpenseSheetContent
 import com.example.ui.components.CashflowSummaryCard
 import com.example.ui.components.ExpenseRowCard
@@ -505,7 +506,7 @@ fun HistoryScreen(
         ) {
             FinancialExportSheetContent(
                 onCopyBundle = { period ->
-                    val json = RideShareFormatter.toFinancialExportJson(
+                    val json = LeitorNexusExport.toNexusBundleJson(
                         rides = uiState.recentRides,
                         expenses = uiState.recentExpenses,
                         targets = uiState.targets,
@@ -519,7 +520,7 @@ fun HistoryScreen(
                     showExportSheet = false
                 },
                 onShareBundle = { period ->
-                    val json = RideShareFormatter.toFinancialExportJson(
+                    val json = LeitorNexusExport.toNexusBundleJson(
                         rides = uiState.recentRides,
                         expenses = uiState.recentExpenses,
                         targets = uiState.targets,
@@ -790,7 +791,7 @@ private fun RideHistoryRowCard(
                     ride.passengerRating?.let { rating ->
                         PassengerRatingBadge(rating = rating, targets = targets)
                     }
-                    if (!ride.isFareUncertain) {
+                    if (!ride.isFareUncertain && !ride.hasIncompleteData) {
                         VerdictBadge(verdict = ride.verdict)
                     }
                 }

@@ -78,6 +78,20 @@ class RideRepository(
     }
 
     suspend fun recordRide(ride: ParsedRide, packageName: String = ""): ParsedRide {
+        // Guarda contra releitura da mesma oferta: o serviço de acessibilidade
+        // dispara várias vezes enquanto o cartão está na tela (o tempo da
+        // oferta muda, a árvore muda), e cada leitura geraria um registro novo
+        // com outro idUnico — o que viraria corrida duplicada na exportação e
+        // na importação do Nexus. Mesma plataforma, mesmo valor e mesmo km,
+        // lidos com menos de 5 minutos de diferença, são a mesma oferta.
+        val recent = dao.observeRecentScans().first()
+        val duplicate = recent.firstOrNull { e ->
+            e.platformName == ride.platform.name &&
+                kotlin.math.abs(e.fareBrl - ride.fareBrl) < 0.01 &&
+                kotlin.math.abs(e.totalKm - ride.totalKm) < 0.01 &&
+                kotlin.math.abs(e.timestampMillis - ride.timestampMillis) <= 5 * 60 * 1000L
+        }
+        if (duplicate != null) return duplicate.toDomain()
         val insertedId = dao.insertScan(RideScanEntity.fromDomain(ride))
         val saved = ride.copy(id = insertedId)
         _latestRide.value = saved
@@ -98,12 +112,100 @@ class RideRepository(
     }
 
     suspend fun updateRideDecision(id: Long, status: RideDecisionStatus) {
-        dao.updateDecisionStatus(id, status.name)
+        // Mudança manual: limpa os marcadores de conclusão automática junto
+        // com o status — a escolha do motorista sempre vence a automática.
+        dao.updateDecisionManual(id, status.name)
         val currentLatest = _latestRide.value
         if (currentLatest != null && currentLatest.id == id) {
-            _latestRide.value = currentLatest.copy(decisionStatus = status)
+            _latestRide.value = currentLatest.copy(
+                decisionStatus = status,
+                completedAutomatically = false,
+                finalFareUnconfirmed = false
+            )
         }
         refreshTodayAcceptedGross()
+    }
+
+    /**
+     * Encontra a corrida que acabou de terminar para um evento de fim de
+     * viagem: a ACEITA mais recente da mesma plataforma (ver
+     * [com.example.domain.TripEndDetector.findMatchingAcceptedRide]).
+     * Devolve null quando não há nenhuma — nesse caso o serviço não faz
+     * nada (só registra no diagnóstico).
+     */
+    suspend fun findAcceptedRideForTripEnd(
+        platform: com.example.domain.RidePlatform,
+        nowMillis: Long
+    ): ParsedRide? {
+        val rides = dao.observeRecentScans().first().map { it.toDomain() }
+        return com.example.domain.TripEndDetector.findMatchingAcceptedRide(
+            platform = platform,
+            rides = rides,
+            nowMillis = nowMillis
+        )
+    }
+
+    /**
+     * Marca a corrida aceita como CONCLUÍDA sozinha, a partir da tela de
+     * avaliação (sem valor final) ou da tela de resumo (com "Você ganhou").
+     * Só age quando a corrida ainda está ACEITA: corrida recusada,
+     * concluída na mão ou só vista nunca é tocada aqui.
+     *
+     * O valor final só substitui o valor da oferta quando é plausível
+     * (ver [com.example.domain.TripEndDetector.resolveFinalFare]); sem
+     * valor final na tela, o valor da oferta é mantido e
+     * [ParsedRide.finalFareUnconfirmed] fica true — a receita só é
+     * confirmada na exportação quando o usuário confirma o valor na mão.
+     * O [ParsedRide.idUnico] é calculado a partir do valor final, por
+     * isso ele só é gerado na exportação, depois da conclusão: a
+     * importação do Nexus nunca vê a corrida antes dela estar concluída.
+     */
+    suspend fun markRideCompletedAutomatically(
+        rideId: Long,
+        finalFareBrl: Double?,
+        targets: DriverTargets
+    ): ParsedRide? {
+        val ride = dao.observeRecentScans().first()
+            .firstOrNull { it.id == rideId }?.toDomain() ?: return null
+        if (ride.decisionStatus != RideDecisionStatus.ACCEPTED) return null
+        val (fareToUse, fareConfirmed) =
+            com.example.domain.TripEndDetector.resolveFinalFare(ride.totalFare, finalFareBrl)
+        val updated = com.example.domain.RideOfferParser.recalculate(
+            ride.copy(
+                fareBrl = fareToUse,
+                // O "Você ganhou" já inclui tudo (inclusive bônus): quando o
+                // valor final é confirmado, o bônus da oferta não soma de novo.
+                bonusBrl = if (fareConfirmed) 0.0 else ride.bonusBrl,
+                decisionStatus = RideDecisionStatus.COMPLETED,
+                completedAutomatically = true,
+                finalFareUnconfirmed = !fareConfirmed
+            ),
+            targets
+        )
+        dao.insertScan(com.example.data.local.RideScanEntity.fromDomain(updated))
+        if (_latestRide.value?.id == rideId) _latestRide.value = updated
+        refreshTodayAcceptedGross()
+        return updated
+    }
+
+    /**
+     * Marca a corrida aceita como RECUSADA sozinha, a partir da tela de
+     * cancelamento ("Viagem cancelada", "O passageiro cancelou...").
+     * Só age quando a corrida ainda está ACEITA.
+     */
+    suspend fun markRideRefusedAutomatically(rideId: Long): ParsedRide? {
+        val ride = dao.observeRecentScans().first()
+            .firstOrNull { it.id == rideId }?.toDomain() ?: return null
+        if (ride.decisionStatus != RideDecisionStatus.ACCEPTED) return null
+        val updated = ride.copy(
+            decisionStatus = RideDecisionStatus.REJECTED,
+            completedAutomatically = false,
+            finalFareUnconfirmed = false
+        )
+        dao.insertScan(com.example.data.local.RideScanEntity.fromDomain(updated))
+        if (_latestRide.value?.id == rideId) _latestRide.value = updated
+        refreshTodayAcceptedGross()
+        return updated
     }
 
     suspend fun deleteRide(id: Long) {
