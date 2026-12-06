@@ -70,13 +70,6 @@ object OverlayHudManager {
     // foi oferecida de novo), não a leitura velha se repetindo.
     private val dismissedSignaturesByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
 
-    /**
-     * Antirrepetição (Rodada 5): uma única instância para todo o app —
-     * o serviço de acessibilidade pergunta aqui antes de mostrar ou
-     * notificar uma oferta. Ver [OfferCooldown].
-     */
-    val offerCooldown = OfferCooldown()
-
     private var floatingBtnView: TextView? = null
     private var floatingBtnParams: WindowManager.LayoutParams? = null
     private var floatingBtnX: Int? = null
@@ -88,6 +81,17 @@ object OverlayHudManager {
     private var floatingDailyGoalBrl: Double = 250.0
     private var floatingShowDailyGoal: Boolean = true
 
+    // Botões "Aceitei" (Rodada 6, plano B): dois botõezinhos flutuantes,
+    // um por app (Uber e 99), na borda inferior — longe do card da oferta,
+    // que fica à esquerda em paisagem. Um toque marca a corrida como
+    // aceita, sem abrir tela nem pedir confirmação. A posição é arrastável
+    // (só nesta sessão): se tapar algum botão da Uber/99, arraste para
+    // outro canto. A faixa some quando o turno pausa.
+    private var acceptStripView: View? = null
+    private var acceptStripParams: WindowManager.LayoutParams? = null
+    private var acceptStripX: Int? = null
+    private var acceptStripY: Int? = null
+
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
 
     fun buildRideSignature(ride: ParsedRide): String {
@@ -97,27 +101,6 @@ object OverlayHudManager {
         // sozinhos na tela (contagem do embarque) e não fazem da mesma
         // oferta uma oferta nova.
         return "${ride.platform.name}|$fareRounded|$kmRounded"
-    }
-
-    // Guarda contra registro duplicado no banco: a mesma oferta lida de
-    // novo em menos de 90 s não vira outro registro (a exportação para o
-    // GIRO não pode duplicar a corrida). Isso é o guarda do BANCO — o
-    // guarda da TELA (card e notificação) é o [offerCooldown], com regras
-    // próprias (5 s entre cards, 2 min para a mesma oferta voltar).
-    private val recentRecordedByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
-
-    fun tryClaimOfferIfFresh(
-        platform: RidePlatform,
-        signature: String,
-        nowMillis: Long = System.currentTimeMillis()
-    ): Boolean {
-        if (signature.isEmpty()) return true
-        val prev = recentRecordedByPlatform[platform]
-        if (prev != null && prev.first == signature && (nowMillis - prev.second) < 90_000L) {
-            return false
-        }
-        recentRecordedByPlatform[platform] = signature to nowMillis
-        return true
     }
 
     fun shouldSkipForDismissedOffer(signature: String): Boolean {
@@ -246,6 +229,7 @@ object OverlayHudManager {
         val shouldShow = (resolvedTargets?.showFloatingButton ?: true) && canDrawOverlays(context)
         if (!shouldShow) {
             hideFloatingButton()
+            hideAcceptButtons()
             return
         }
         showFloatingButton(
@@ -256,6 +240,246 @@ object OverlayHudManager {
             dailyGoalBrl = goalBrl,
             todayAcceptedGross = earnedToday
         )
+        // Botões "Aceitei" (Rodada 6): só durante o turno ativo. Diferente
+        // da bolha, eles NÃO somem quando o card da oferta aparece — é
+        // justamente com a oferta na tela que ele precisa tocar "Aceitei".
+        syncAcceptButtons(context, isReadingActive = isReadingActive, isShiftPaused = paused)
+    }
+
+    /**
+     * Mostra ou esconde a faixa "Aceitei Uber / Aceitei 99" conforme o
+     * turno: visível só com leitura ativa e turno rodando (não pausado).
+     */
+    fun syncAcceptButtons(context: Context, isReadingActive: Boolean, isShiftPaused: Boolean) {
+        if (!canDrawOverlays(context) || !isReadingActive || isShiftPaused) {
+            hideAcceptButtons()
+            return
+        }
+        showAcceptButtons(context)
+    }
+
+    fun showAcceptButtons(context: Context) {
+        if (!canDrawOverlays(context)) return
+        val appContext = context.applicationContext
+        mainHandler.post {
+            val wm = (windowManager ?: appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+                ?: return@post
+            windowManager = wm
+            val existing = acceptStripView
+            val existingParams = acceptStripParams
+            if (existing != null && existing.isAttachedToWindow && existingParams != null) {
+                return@post
+            } else if (existing != null) {
+                acceptStripView = null
+                acceptStripParams = null
+                try {
+                    wm.removeViewImmediate(existing)
+                } catch (_: Exception) {
+                }
+            }
+
+            val strip = buildAcceptStrip(appContext, wm)
+            val screenWidth = appContext.resources.displayMetrics.widthPixels
+            val screenHeight = appContext.resources.displayMetrics.heightPixels
+            strip.measure(
+                View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(screenHeight, View.MeasureSpec.AT_MOST)
+            )
+            val stripW = strip.measuredWidth.coerceAtLeast(dp(appContext, 150))
+            val stripH = strip.measuredHeight.coerceAtLeast(dp(appContext, 40))
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                // Canto inferior direito por padrão: longe do card da
+                // oferta (esquerda em paisagem) e do botão da bolha.
+                x = (acceptStripX ?: (screenWidth - stripW - dp(appContext, 12)).coerceAtLeast(dp(appContext, 8)))
+                    .coerceIn(0, (screenWidth - stripW).coerceAtLeast(0))
+                y = (acceptStripY ?: (screenHeight - stripH - dp(appContext, 16)).coerceAtLeast(dp(appContext, 28)))
+                    .coerceIn(dp(appContext, 28), (screenHeight - stripH).coerceAtLeast(dp(appContext, 28)))
+            }
+            try {
+                acceptStripView = strip
+                acceptStripParams = params
+                wm.addView(strip, params)
+            } catch (_: Exception) {
+                acceptStripView = null
+                acceptStripParams = null
+            }
+        }
+    }
+
+    fun hideAcceptButtons() {
+        mainHandler.post {
+            val view = acceptStripView ?: return@post
+            acceptStripView = null
+            acceptStripParams = null
+            val wm = windowManager
+            if (wm != null) {
+                try {
+                    wm.removeViewImmediate(view)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Faixa com os dois botões "Aceitei Uber" e "Aceitei 99".
+     * Toque simples marca a corrida (sem abrir tela); arrastar move a
+     * faixa — mesmo padrão de toque da bolha flutuante.
+     */
+    private fun buildAcceptStrip(context: Context, wm: WindowManager): LinearLayout {
+        val strip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(context, 4), dp(context, 4), dp(context, 4), dp(context, 4))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(235, 15, 23, 42))
+                cornerRadius = dp(context, 20).toFloat()
+                setStroke(dp(context, 1), Color.rgb(71, 85, 105))
+            }
+            elevation = dp(context, 6).toFloat()
+        }
+
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        // Estado do arrastar, compartilhado pelos dois botões: arrastar
+        // qualquer um dos dois move a faixa inteira.
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var moved = false
+
+        fun dragTouchListener(onTap: () -> Unit): View.OnTouchListener {
+            return View.OnTouchListener { v, event ->
+                val params = acceptStripParams ?: return@OnTouchListener false
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialX = params.x
+                        initialY = params.y
+                        initialTouchX = event.rawX
+                        initialTouchY = event.rawY
+                        moved = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - initialTouchX
+                        val dy = event.rawY - initialTouchY
+                        if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                            moved = true
+                            val curWidth = strip.width.coerceAtLeast(dp(context, 150))
+                            val curHeight = strip.height.coerceAtLeast(dp(context, 40))
+                            val maxX = (context.resources.displayMetrics.widthPixels - curWidth).coerceAtLeast(0)
+                            val maxY = (context.resources.displayMetrics.heightPixels - curHeight).coerceAtLeast(dp(context, 24))
+                            params.x = (initialX + dx.roundToInt()).coerceIn(0, maxX)
+                            params.y = (initialY + dy.roundToInt()).coerceIn(dp(context, 24), maxY)
+                            acceptStripX = params.x
+                            acceptStripY = params.y
+                            try {
+                                wm.updateViewLayout(strip, params)
+                            } catch (_: Exception) {
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!moved) {
+                            v.performClick()
+                            onTap()
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+
+        fun acceptChip(platform: RidePlatform, label: String, accentHex: Int): TextView {
+            return TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextColor(accentHex)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(200, 30, 41, 59))
+                    cornerRadius = dp(context, 16).toFloat()
+                    setStroke(dp(context, 1), accentHex)
+                }
+                setOnTouchListener(dragTouchListener { onAcceptTapped(context, platform) })
+            }
+        }
+
+        val uberChip = acceptChip(RidePlatform.UBER, "✓ Aceitei Uber", Color.parseColor("#00E676"))
+        val nineNineChip = acceptChip(RidePlatform.NINE_NINE, "✓ Aceitei 99", Color.parseColor("#FFD600"))
+        strip.addView(
+            uberChip,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(context, 4) }
+        )
+        strip.addView(
+            nineNineChip,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(context, 4) }
+        )
+        return strip
+    }
+
+    /**
+     * Toque no "Aceitei Uber" / "Aceitei 99": grava a região do GPS e
+     * marca a corrida como aceita, sem abrir tela. O GPS é lido em
+     * segundo plano (pode demorar um pouco) e, se não houver localização,
+     * a corrida é registrada mesmo assim, sem região.
+     */
+    private fun onAcceptTapped(context: Context, platform: RidePlatform) {
+        val appContext = context.applicationContext
+        ioScope.launch {
+            val repo = (appContext as? RotaLucroApp)?.rideRepository
+            val region = AcceptLocation.lastKnownRegion(appContext)
+            val accepted = repo?.markRideAcceptedManually(platform, region)
+            val latestTargets = repo?.cachedTargets
+            if (latestTargets != null) {
+                val activeNow = !latestTargets.isShiftPaused && (
+                    repo.isAccessibilityRunning.value ||
+                        RideReaderAccessibilityService.isEnabledInSettings(appContext)
+                    )
+                syncFloatingButtonFromState(
+                    context = appContext,
+                    isReadingActive = activeNow,
+                    targets = latestTargets,
+                    todayAcceptedGross = repo.cachedTodayAcceptedGross
+                )
+            }
+            mainHandler.post {
+                val place = region?.name?.takeIf { it.isNotBlank() }
+                val msg = if (accepted == null) {
+                    "Não consegui registrar o aceite. Tenta de novo."
+                } else if (place != null) {
+                    "${platform.displayName} marcada como aceita • $place"
+                } else {
+                    "${platform.displayName} marcada como aceita!"
+                }
+                Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     fun showFloatingButton(

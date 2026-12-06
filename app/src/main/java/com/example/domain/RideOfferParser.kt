@@ -1108,8 +1108,9 @@ object RideShareFormatter {
     fun toJson(ride: ParsedRide): String {
         val isCompleted = ride.decisionStatus == RideDecisionStatus.COMPLETED
         val isAcceptedOrCompleted = ride.decisionStatus == RideDecisionStatus.ACCEPTED || isCompleted
-        val regionName = RideAnalytics.extractRegionName(ride.originAddress)
-            .ifBlank { RideAnalytics.extractRegionName(ride.destinationAddress) }
+        // Região do GPS no momento do aceite tem prioridade (Rodada 6);
+        // sem ela, cai para o bairro do endereço da oferta.
+        val regionName = RideAnalytics.resolveRegionName(ride)
 
         return JSONObject().apply {
             put("idUnico", buildStableRideId(ride))
@@ -1130,6 +1131,12 @@ object RideShareFormatter {
             put("kmTotal", round2(ride.totalKm))
             put("minutosTotal", ride.totalMinutes)
             put("regiao", regionName)
+            // Coordenadas do aceite (só quando o GPS entregou alguma):
+            // o GIRO pode usar para a região quando o nome não veio.
+            if (ride.hasGpsLocation) {
+                put("latitude", round2(ride.latitude))
+                put("longitude", round2(ride.longitude))
+            }
             put("origemEndereco", ride.originAddress)
             put("destinoEndereco", ride.destinationAddress)
             // Legacy compatibility fields

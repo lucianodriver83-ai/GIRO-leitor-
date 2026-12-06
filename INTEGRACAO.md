@@ -59,7 +59,8 @@ Cada corrida em `corridas`:
 | `valorBrutoCentavos` | `3006` | **Novo.** Valor bruto em centavos (inteiro), para não depender de arredondamento. |
 | `kmTotal` | `12.5` | Km da corrida (embarque + viagem). |
 | `minutosTotal` | `31` | Minutos (embarque + viagem). |
-| `regiao` | `"Vila Arbame"` | Bairro tirado do endereço de origem (ou destino). |
+| `regiao` | `"Vila Arbame"` | Bairro tirado do endereço de origem (ou destino). **Rodada 6:** quando a corrida foi aceita pelo botão "Aceitei", a região do GPS no momento do toque tem prioridade (é onde ele realmente estava). |
+| `latitude`, `longitude` | `-23.6`, `-46.67` | **Novo (Rodada 6).** Coordenadas do aceite pelo GPS, só quando o GPS entregou alguma. O Nexus ignora se não conhecer — são só para a região quando o nome não veio. |
 | `origemEndereco`, `destinoEndereco` | endereços completos | |
 | `kmDeslocamento`, `kmViagem` | `1.1`, `11.4` | Km do embarque e da viagem, separados. |
 | `rsPorKm`, `rsPorHora`, `rsPorMinuto` | `2.4`, `58.18`, `0.97` | Calculados pelo Leitor com o custo dele. |

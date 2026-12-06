@@ -38,6 +38,11 @@ data class RideScanEntity(
     val hasIncompleteData: Boolean = false,
     val completedAutomatically: Boolean = false,
     val finalFareUnconfirmed: Boolean = false,
+    // Região do aceite pelo GPS (botão "Aceitei", Rodada 6): nome do
+    // bairro/cidade + coordenadas. '' / 0,0 = sem localização.
+    val regionName: String = "",
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
     val timestampMillis: Long
 ) {
     fun toDomain(): ParsedRide {
@@ -74,6 +79,9 @@ data class RideScanEntity(
             hasIncompleteData = hasIncompleteData,
             completedAutomatically = completedAutomatically,
             finalFareUnconfirmed = finalFareUnconfirmed,
+            regionName = regionName,
+            latitude = latitude,
+            longitude = longitude,
             timestampMillis = timestampMillis
         )
     }
@@ -108,6 +116,9 @@ data class RideScanEntity(
             hasIncompleteData = ride.hasIncompleteData,
             completedAutomatically = ride.completedAutomatically,
             finalFareUnconfirmed = ride.finalFareUnconfirmed,
+            regionName = ride.regionName,
+            latitude = ride.latitude,
+            longitude = ride.longitude,
             timestampMillis = ride.timestampMillis
         )
     }

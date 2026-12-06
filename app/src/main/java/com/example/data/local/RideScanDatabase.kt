@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [RideScanEntity::class, ExpenseEntity::class], version = 7, exportSchema = false)
+@Database(entities = [RideScanEntity::class, ExpenseEntity::class], version = 8, exportSchema = false)
 abstract class RideScanDatabase : RoomDatabase() {
     abstract fun rideScanDao(): RideScanDao
     abstract fun expenseDao(): ExpenseDao
@@ -60,6 +60,16 @@ abstract class RideScanDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Botão "Aceitei" (Rodada 6): região do aceite pelo GPS.
+                // Corridas antigas nascem sem região ('') e sem coordenadas.
+                db.execSQL("ALTER TABLE ride_scans ADD COLUMN regionName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE ride_scans ADD COLUMN latitude REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE ride_scans ADD COLUMN longitude REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
         fun getInstance(context: Context): RideScanDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -67,7 +77,7 @@ abstract class RideScanDatabase : RoomDatabase() {
                     RideScanDatabase::class.java,
                     "rotalucro_scans.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .build()
                     .also { INSTANCE = it }
             }

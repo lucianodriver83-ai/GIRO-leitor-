@@ -432,3 +432,163 @@ exportação (receita só confirmada com valor final confirmado).
   exportação **foram** compilados e testados (70/70).
 - Se a Uber mudar o texto ou o layout das telas, o leitor pode parar de
   ler — nesse caso manda um print que eu ajusto.
+
+## Rodada 6 — Botões "Aceitei Uber" e "Aceitei 99" (06/12/2026)
+
+### A ideia do Luciano
+
+Ler a tela para calcular a corrida não é o principal: ele olha a oferta
+e já sabe se vale a pena. O que faltava era registrar QUAL corrida ele
+aceitou, mesmo quando a leitura falha (tela dividida). A solução é manual
+e simples: dois botõezinhos na tela, um para cada aplicativo. Ele aceita
+a corrida na Uber ou na 99 e toca no botão correspondente — pronto, o
+Leitor sabe que aquela corrida foi aceita.
+
+### O que mudou
+
+- **Dois botões flutuantes "✓ Aceitei Uber" e "✓ Aceitei 99"**
+  (`OverlayHudManager.kt`): ficam na borda inferior direita da tela,
+  pequenos, um do lado do outro. Aparecem só durante o turno rodando
+  (somem quando o turno pausa). Diferente da bolha, eles NÃO somem
+  quando o card da oferta aparece — é justamente com a oferta na tela
+  que ele precisa tocar. Um toque só, sem abrir tela nem pedir
+  confirmação; aparece um aviso rapidinho ("Uber marcada como aceita •
+  Moema"). Se a faixa tapar algum botão da Uber ou da 99, dá para
+  arrastar ela para outro canto (a posição vale para aquela sessão).
+- **O que acontece no toque** (novo `ManualAccept.kt`, repositório):
+  se a oferta daquela plataforma foi lida há no máximo 10 minutos e
+  ainda está só "visualizada", ela é marcada como ACEITA. Se não houve
+  leitura (a tela dividida falhou), o app cria um registro mínimo: só a
+  plataforma e a hora — **nunca inventa valor, km ou tempo**. Uber e 99
+  são independentes: tocar "Aceitei Uber" nunca mexe na 99. Um segundo
+  toque na mesma corrida (até 10 min depois) não cria outro registro.
+- **Região pelo GPS** (novo `AcceptLocation.kt`): no momento do toque,
+  o app lê a última localização conhecida do sistema — não liga o GPS,
+  não rastreia, não fica pedindo posição em segundo plano (leve para o
+  Tab A9). O nome do bairro/cidade vai junto com a corrida e alimenta os
+  dados de melhor região no GIRO. Localização com mais de 15 minutos é
+  descartada (pode ser de outro lugar). Sem permissão de localização ou
+  sem sinal, o botão funciona mesmo assim, só sem região. Para liberar:
+  na tela do Leitor aparece um cartão "Ative a localização para saber a
+  região" — é só tocar em "Ativar". A permissão pedida é só a
+  aproximada (bairro), não a exata.
+- **Nada muda no resto do fluxo**: a corrida aceita pelo botão pode ser
+  concluída depois pela tela de avaliação/resumo (detector de fim de
+  viagem) e só soma como faturamento na exportação para o Nexus quando
+  estiver CONCLUÍDA com receita confirmada. Atenção: quando o aceite é
+  feito sem leitura, a corrida nasce sem valor — mesmo concluída, ela
+  não soma nada no faturamento (valor zerado não é receita). O valor
+  dela entra no GIRO quando ele fecha o turno com os valores oficiais
+  da Uber/99. A região, por outro lado, já vai na exportação (campo
+  "regiao", com latitude/longitude quando o GPS entregou).
+- **Banco de dados v7 → v8** (`RideScanDatabase.kt`): só acrescenta 3
+  colunas (região, latitude, longitude). Os dados antigos continuam
+  todos lá; corridas antigas nascem sem região.
+- **Testes novos:** 13 testes do aceite manual (sem leitura cria
+  registro mínimo sem inventar nada; com leitura marca a oferta certa e
+  a mais recente; Uber e 99 independentes; oferta velha não é marcada;
+  segundo toque não duplica; região do GPS vai para a exportação e tem
+  prioridade sobre o bairro do endereço). **Suíte: 83 passaram,
+  0 falharam, de 83.**
+
+### O que o Luciano precisa conferir no celular (depois do novo APK)
+
+- Abrir o Leitor e tocar em "Ativar" no cartão da localização (se não
+  quiser, o botão funciona sem região — nada trava).
+- Começar o turno: os dois botões "✓ Aceitei Uber" e "✓ Aceitei 99"
+  têm que aparecer na borda inferior da tela, sem tapar o card da
+  oferta.
+- Aceitar uma corrida na Uber e tocar em "Aceitei Uber": tem que
+  aparecer o aviso "Uber marcada como aceita" (com o bairro, se o GPS
+  resolveu). Na tela de histórico do Leitor, a corrida tem que aparecer
+  como "Aceita".
+- Aceitar uma corrida na 99 e tocar em "Aceitei 99": mesma coisa, e a
+  da Uber não pode mudar.
+- Tocar duas vezes seguidas no mesmo botão: não pode criar duas
+  corridas no histórico.
+- Quando a corrida terminar e aparecer a tela de avaliação, ela tem que
+  ser marcada como concluída sozinha (como já acontecia com as ofertas
+  lidas).
+- Pausar o turno: os botões somem. Voltar o turno: voltam.
+
+### O que ainda falta testar no aparelho de verdade
+
+- **Nunca testado num aparelho real:** o primeiro build do Actions é a
+  prova real das partes com Android (overlay, GPS, permissão, banco
+  v8) — elas foram revisadas por leitura, mas **não compiladas aqui**
+  (Gradle não funciona neste computador). A lógica do aceite, a região
+  e a exportação **foram** compiladas e testadas (83/83).
+- O nome do bairro depende do Geocoder do tablet: se ele não resolver,
+  a corrida fica com as coordenadas guardadas e sem nome — nesse caso
+  vale confirmar no histórico se a região apareceu.
+- Se os botões taparem algum botão da Uber ou da 99 na tela dividida,
+  arraste a faixa para outro canto e avise onde ficou bom.
+
+---
+
+## Fim da leitura de tela — mudança de direção (06/12/2026, à tarde)
+
+O Luciano mandou deixar quieta a leitura de tela ("deixa quieto isso aí
+de ler tela"): não quer mais mexer nisso. A leitura de ofertas deixa de
+ser o objetivo do app. O caminho agora são só os botões "Aceitei" da
+Rodada 6, com GPS.
+
+### Por que os dois builds da Rodada 5 falharam
+
+O commit da Rodada 4 compilou e virou a release v3.4-8. Os dois commits
+seguintes falharam no passo "Compilar APK":
+
+1. **Primeiro build (commit 44b4aca):** o arquivo `ScreenCaptureService.kt`
+   tinha sido apagado no computador, mas continuava no GitHub como arquivo
+   órfão — e ele referenciava símbolos que a Rodada 5 removeu. O
+   compilador quebrou por causa dele.
+2. **Segundo build (commit 85537c7, já sem o arquivo):** tinha um SEGUNDO
+   erro, independente: na revarredura nova da Rodada 5, o laço usava
+   `while (isActive)` sem o import correspondente
+   (`RideReaderAccessibilityService.kt`, linha 95). Sem o import, o
+   compilador não acha o `isActive` e o build falha. Confirmado aqui
+   com o compilador Kotlin: sem o import dá erro, com o import compila.
+
+### O que foi removido/desativado (em vez de consertar a leitura)
+
+- **Revarredura a cada 2 segundos apagada** (`startPeriodicRescan`): era
+  o laço que relia a tela sem parar — e era onde estava o erro de
+  `isActive`. Sem ele, não há mais leitura automática de ofertas.
+- **Leitura de ofertas no serviço de acessibilidade desativada**: o
+  serviço não passa mais o texto da tela no parser de ofertas, não
+  mostra mais o card da oferta e não manda mais notificação de oferta.
+- **Antirrepetição da tela removida do uso** (`offerCooldown` e
+  `tryClaimOfferIfFresh` no `OverlayHudManager`): só serviam para a
+  leitura de ofertas. A classe `OfferCooldown.kt` continua no código
+  com os testes dela (6 testes), só não é mais usada pelo app.
+- **Compartilhamento de tela continua fora** (Rodada 5): nada mudou
+  nisso, o tablet continua leve.
+- O teste que verificava a guarda de 90 segundos foi ajustado: agora ele
+  só verifica que a assinatura da oferta ignora erro de leitura do
+  endereço.
+
+### O que ficou (e continua funcionando)
+
+- **Botões "Aceitei" (Rodada 6), intactos:** um para Uber, um para 99.
+  Tocar marca a corrida como aceita, com a região do GPS.
+- **Conclusão automática pela tela de avaliação:** o serviço de
+  acessibilidade continua ligado só para isso — quando aparece a tela de
+  avaliação ou de resumo no fim da corrida, a corrida aceita é marcada
+  como concluída sozinha. Sem isso, os botões não serviriam para nada.
+- **Leitura manual continua:** colar texto e ler print/foto ainda
+  funcionam (é o motorista pedindo, não é leitura automática).
+- **Exportação para o GIRO continua igual**, sem duplicata.
+
+### Testes
+
+Suíte completa no computador: **83 passaram, 0 falharam, de 83**
+(mesma contagem de antes — nada quebrou com a remoção).
+
+### O que ainda falta testar no aparelho de verdade
+
+- O primeiro build do Actions é a prova real das partes com Android
+  (botões, GPS, banco v8, conclusão automática) — elas foram revisadas
+  por leitura, mas **não compiladas aqui** (Gradle não funciona neste
+  computador).
+- Na tela do app, o cartão que era "Leitor Automático" agora se chama
+  "Conclusão automática" e explica que só conclui a corrida aceita.

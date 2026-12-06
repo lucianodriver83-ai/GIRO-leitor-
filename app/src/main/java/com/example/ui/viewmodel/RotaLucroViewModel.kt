@@ -66,6 +66,9 @@ data class ReaderUiState(
     val isAccessibilityConnected: Boolean = false,
     val isOverlayGranted: Boolean = false,
     val isNotificationsGranted: Boolean = true,
+    // Localização aproximada liberada: o botão "Aceitei" grava a região.
+    // Sem ela, o botão funciona mesmo assim, só sem região.
+    val isLocationGranted: Boolean = false,
     val isScanningImage: Boolean = false,
     val historyFilter: HistoryFilter = HistoryFilter.ALL,
     val platformFilter: PlatformFilter = PlatformFilter.ALL,
@@ -138,6 +141,7 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isAccessibilitySettingsOn = MutableStateFlow(false)
     private val _isOverlayGranted = MutableStateFlow(false)
     private val _isNotificationsGranted = MutableStateFlow(true)
+    private val _isLocationGranted = MutableStateFlow(false)
     private val _isScanningImage = MutableStateFlow(false)
     private val _historyFilter = MutableStateFlow(HistoryFilter.ALL)
     private val _platformFilter = MutableStateFlow(PlatformFilter.ALL)
@@ -149,9 +153,10 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
         _isAccessibilitySettingsOn,
         repository.isAccessibilityRunning,
         _isOverlayGranted,
-        _isNotificationsGranted
-    ) { a11ySetting, a11yConnected, overlay, notifications ->
-        Quadruple(a11ySetting, a11yConnected, overlay, notifications)
+        _isNotificationsGranted,
+        _isLocationGranted
+    ) { a11ySetting, a11yConnected, overlay, notifications, location ->
+        Quintuple(a11ySetting, a11yConnected, overlay, notifications, location)
     }
 
     private val filterTuple = combine(
@@ -210,6 +215,7 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             isAccessibilityConnected = perms.second,
             isOverlayGranted = perms.third,
             isNotificationsGranted = perms.fourth,
+            isLocationGranted = perms.fifth,
             isScanningImage = uiFlags.first,
             historyFilter = uiFlags.second,
             platformFilter = uiFlags.third,
@@ -253,6 +259,13 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
         _isAccessibilitySettingsOn.value = accOn
         _isOverlayGranted.value = overlayOn
         _isNotificationsGranted.value = RideNotificationHelper.areNotificationsAllowed(ctx)
+        // Localização aproximada (botão "Aceitei" grava a região): basta
+        // uma das duas; sem nenhuma, o botão funciona sem região.
+        _isLocationGranted.value =
+            ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
         val cached = repository.cachedTargets
         val readingActive = !cached.isShiftPaused && (accOn || repository.isAccessibilityRunning.value)
         OverlayHudManager.syncFloatingButtonFromState(
@@ -549,13 +562,6 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
     }
-
-    private data class Quadruple<A, B, C, D>(
-        val first: A,
-        val second: B,
-        val third: C,
-        val fourth: D
-    )
 
     private data class Quintuple<A, B, C, D, E>(
         val first: A,

@@ -124,6 +124,63 @@ class RideRepository(
     }
 
     /**
+     * Botão "Aceitei" (Rodada 6, plano B para quando a leitura falha):
+     * marca a corrida da plataforma como ACEITA, sem abrir tela nem pedir
+     * confirmação. A decisão do que marcar é de
+     * [com.example.domain.ManualAccept.resolve]: oferta lida há pouco é
+     * marcada; sem oferta lida, cria um registro mínimo (só plataforma +
+     * hora + região do GPS — nunca inventa valor, km ou tempo); segundo
+     * toque na mesma corrida não cria outro registro.
+     *
+     * A região do GPS (quando houver) é gravada junto: na oferta marcada,
+     * atualiza as colunas de região; no registro mínimo, já nasce com ela.
+     * Sem localização, a corrida é registrada mesmo assim, sem região.
+     *
+     * O resto do fluxo não muda: a corrida ACEITA pode ser concluída
+     * depois pela detecção de fim de viagem (tela de avaliação/resumo) e
+     * só soma como faturamento na exportação quando estiver CONCLUÍDA com
+     * receita confirmada. Registro mínimo tem valor zerado, então mesmo
+     * concluído não soma — o valor entra no GIRO quando ele fecha o turno
+     * com os valores oficiais.
+     */
+    suspend fun markRideAcceptedManually(
+        platform: com.example.domain.RidePlatform,
+        region: com.example.domain.ManualAccept.AcceptRegion?,
+        nowMillis: Long = System.currentTimeMillis()
+    ): ParsedRide? {
+        val rides = dao.observeRecentScans().first().map { it.toDomain() }
+        return when (val resolution = com.example.domain.ManualAccept.resolve(platform, rides, nowMillis)) {
+            is com.example.domain.ManualAccept.Resolution.MarkExisting -> {
+                val ride = resolution.ride
+                updateRideDecision(ride.id, RideDecisionStatus.ACCEPTED)
+                if (region != null) {
+                    dao.updateRegion(ride.id, region.name, region.latitude, region.longitude)
+                }
+                ride.copy(
+                    decisionStatus = RideDecisionStatus.ACCEPTED,
+                    regionName = region?.name ?: ride.regionName,
+                    latitude = region?.latitude ?: ride.latitude,
+                    longitude = region?.longitude ?: ride.longitude
+                )
+            }
+            is com.example.domain.ManualAccept.Resolution.AlreadyAccepted -> resolution.ride
+            com.example.domain.ManualAccept.Resolution.CreateMinimal -> {
+                val minimal = com.example.domain.ManualAccept.buildMinimalRide(platform, region, nowMillis)
+                // Gravação direta, sem o guarda de duplicata do recordRide:
+                // dois aceites de verdade em menos de 5 min (uma corrida
+                // cancelada e outra aceita logo depois) não podem virar um
+                // registro só. O toque duplo no mesmo botão já foi filtrado
+                // em ManualAccept.resolve (AlreadyAccepted).
+                val insertedId = dao.insertScan(RideScanEntity.fromDomain(minimal))
+                val saved = minimal.copy(id = insertedId)
+                _latestRide.value = saved
+                refreshTodayAcceptedGross()
+                saved
+            }
+        }
+    }
+
+    /**
      * Encontra a corrida que acabou de terminar para um evento de fim de
      * viagem: a ACEITA mais recente da mesma plataforma (ver
      * [com.example.domain.TripEndDetector.findMatchingAcceptedRide]).

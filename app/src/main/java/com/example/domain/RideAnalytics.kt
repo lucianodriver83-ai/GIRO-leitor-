@@ -78,6 +78,16 @@ object RideAnalytics {
             .sortedByDescending { it.avgRsPerHour }
     }
 
+    /**
+     * Região de uma corrida para estatísticas e exportação: primeiro a
+     * região do GPS no momento do aceite (botão "Aceitei", Rodada 6), que
+     * é o lugar onde ele realmente estava; depois o bairro do endereço de
+     * origem da oferta e, por último, o do destino.
+     */
+    fun resolveRegionName(ride: ParsedRide): String =
+        ride.regionName.ifBlank { extractRegionName(ride.originAddress) }
+            .ifBlank { extractRegionName(ride.destinationAddress) }
+
     fun computeRegionStats(rides: List<ParsedRide>, limit: Int = 8): List<RegionEarningsStat> {
         if (rides.isEmpty()) return emptyList()
         val cal = Calendar.getInstance()
@@ -85,8 +95,7 @@ object RideAnalytics {
         val displayNames = hashMapOf<String, String>()
 
         for (ride in rides.filter { !it.isFareUncertain && !it.hasIncompleteData }) {
-            val rawRegion = extractRegionName(ride.originAddress)
-                .ifBlank { extractRegionName(ride.destinationAddress) }
+            val rawRegion = resolveRegionName(ride)
             if (rawRegion.isBlank()) continue
             val key = rawRegion.lowercase(Locale("pt", "BR"))
             displayNames.putIfAbsent(key, rawRegion)

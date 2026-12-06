@@ -25,6 +25,14 @@ interface RideScanDao {
     @Query("UPDATE ride_scans SET decisionStatusName = :statusName, completedAutomatically = 0, finalFareUnconfirmed = 0 WHERE id = :id")
     suspend fun updateDecisionManual(id: Long, statusName: String)
 
+    /**
+     * Região do aceite pelo GPS (botão "Aceitei", Rodada 6): grava o nome
+     * do bairro/cidade e as coordenadas numa corrida que já existia
+     * (oferta lida marcada como aceita). Não muda nenhum outro campo.
+     */
+    @Query("UPDATE ride_scans SET regionName = :regionName, latitude = :latitude, longitude = :longitude WHERE id = :id")
+    suspend fun updateRegion(id: Long, regionName: String, latitude: Double, longitude: Double)
+
     @Query("DELETE FROM ride_scans WHERE id = :id")
     suspend fun deleteById(id: Long)
 

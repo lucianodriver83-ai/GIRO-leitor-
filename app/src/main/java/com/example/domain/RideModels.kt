@@ -48,7 +48,12 @@ enum class RideVerdict(val label: String, val subtitle: String) {
 enum class ReadSource(val label: String) {
     ACCESSIBILITY("Leitor Automático"),
     PHOTO_OCR("Print / Foto"),
-    MANUAL_PASTE("Texto Colado")
+    MANUAL_PASTE("Texto Colado"),
+    /**
+     * Corrida marcada no botão "Aceitei" (Rodada 6): sem leitura da
+     * oferta, só plataforma + hora (+ região do GPS, se houver).
+     */
+    MANUAL_ACCEPT("Aceite Manual")
 }
 
 enum class OverlayPosition(val label: String) {
@@ -193,10 +198,27 @@ data class ParsedRide(
      * corrida como concluída manualmente limpa este campo).
      */
     val finalFareUnconfirmed: Boolean = false,
+    /**
+     * Região onde a corrida foi aceita, vinda do GPS no momento do aceite
+     * (botão "Aceitei", Rodada 6): bairro/cidade do Geocoder. Vazio quando
+     * não havia localização. Tem prioridade sobre o bairro do endereço da
+     * oferta na hora de exportar a região para o GIRO.
+     */
+    val regionName: String = "",
+    /** Coordenadas do aceite (0,0 = sem localização). */
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
     val timestampMillis: Long = System.currentTimeMillis()
 ) {
     val totalFare: Double get() = if (isFareUncertain) 0.0 else fareBrl + bonusBrl
     val hasRouteAddresses: Boolean get() = originAddress.isNotBlank() || destinationAddress.isNotBlank()
+    val hasGpsLocation: Boolean get() = latitude != 0.0 || longitude != 0.0
+    /**
+     * Registro mínimo do botão "Aceitei": sem leitura da oferta, sem
+     * valor/km/tempo — nunca inventa nada.
+     */
+    val isMinimalManualRecord: Boolean
+        get() = source == ReadSource.MANUAL_ACCEPT && fareBrl == 0.0 && totalKm == 0.0
 }
 
 data class OfferDiagnosticRecord(

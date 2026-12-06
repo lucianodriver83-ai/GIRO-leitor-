@@ -10,7 +10,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.example.RotaLucroApp
 import com.example.domain.ReadSource
-import com.example.domain.RideOfferParser
 import com.example.domain.RidePlatform
 import com.example.domain.TripEndDetector
 import com.example.domain.TripEndEvent
@@ -72,57 +71,6 @@ class RideReaderAccessibilityService : AccessibilityService() {
             targets = initialTargets,
             todayAcceptedGross = app?.rideRepository?.cachedTodayAcceptedGross
         )
-        if (app != null) startPeriodicRescan(app)
-    }
-
-    /**
-     * Revarredura periódica (Rodada 5, 06/12/2026): no Tab A9 em tela
-     * dividida, a janela secundária nem sempre gera
-     * TYPE_WINDOW_CONTENT_CHANGED — o app em segundo plano pode ficar
-     * pausado e o sistema não entrega os eventos. Sem eventos, o serviço
-     * nunca escaneava e a bolha ficava presa na última leitura (foi o que
-     * aconteceu com o inDrive R$ 10,18: o app nem estava ligado). A cada
-     * 2 s, se houver janela de app de corrida visível e o turno não estiver
-     * pausado, re-escaneia as janelas. A deduplicação por assinatura (90 s
-     * por plataforma) já impede cartão e registro duplicados, e o intervalo
-     * mínimo de 1 s por pacote evita dobrar o trabalho do caminho por
-     * eventos. Só extrai texto quando há janela de corrida visível, para
-     * não gastar bateria à toa. O laço morre com o serviço (serviceScope
-     * é cancelado no onDestroy).
-     */
-    private fun startPeriodicRescan(app: RotaLucroApp) {
-        serviceScope.launch {
-            while (isActive) {
-                delay(2000L)
-                val freshTargets = try {
-                    app.rideRepository.getCurrentTargets()
-                } catch (_: Exception) {
-                    continue
-                }
-                if (freshTargets.isShiftPaused) continue
-                val now = System.currentTimeMillis()
-                val roots = collectVisibleAppRoots(null)
-                val payloads = roots.mapNotNull { root ->
-                    val pkg = root.packageName?.toString()?.takeIf { it.isNotBlank() }
-                        ?: return@mapNotNull null
-                    if (pkg == packageName) return@mapNotNull null
-                    if (!freshTargets.readAllApps && !isMonitoredDriverPackage(pkg)) return@mapNotNull null
-                    if (now - (lastScanByPkg[pkg] ?: 0L) < 1000L) return@mapNotNull null
-                    lastScanByPkg[pkg] = now
-                    val visibleText = extractNodeText(root, includeInvisible = false)
-                    val fullText = if (isMonitoredDriverPackage(pkg)) {
-                        extractNodeText(root, includeInvisible = true)
-                    } else {
-                        visibleText
-                    }
-                    val bestText = if (visibleText.length >= 8) visibleText else fullText
-                    if (bestText.length < 8) null else Triple(pkg, visibleText, fullText)
-                }
-                if (payloads.isNotEmpty()) {
-                    analyzeWindowTextPayloads(app, freshTargets, payloads)
-                }
-            }
-        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -235,10 +183,10 @@ class RideReaderAccessibilityService : AccessibilityService() {
     ): Boolean {
         var matchedAny = false
         for ((windowPkg, visibleText, fullText) in windowPayloads) {
-            // Primeiro: fim de viagem. A tela de avaliação ("Avalie o
-            // passageiro"), o resumo ("Você ganhou R$ X") e o cancelamento
-            // nunca são ofertas — e a oferta sozinha nunca conclui nada.
-            // Só depois disso o texto vai para o parser de ofertas.
+            // Só o fim de viagem interessa aqui: a tela de avaliação
+            // ("Avalie o passageiro"), o resumo ("Você ganhou R$ X") e o
+            // cancelamento. A oferta sozinha nunca conclui nada — e a
+            // leitura de ofertas está desativada (ver abaixo).
             val screenText = if (visibleText.length >= 8) visibleText else fullText
             val tripEnd = TripEndDetector.detect(screenText, windowPkg)
                 ?: if (fullText != visibleText && fullText.length >= 8) {
@@ -252,72 +200,14 @@ class RideReaderAccessibilityService : AccessibilityService() {
                 continue
             }
 
-            val parsed = RideOfferParser.parse(
-                rawText = visibleText,
-                targets = freshTargets,
-                source = ReadSource.ACCESSIBILITY,
-                packageName = windowPkg
-            ) ?: if (fullText != visibleText && fullText.length >= 8) {
-                RideOfferParser.parse(
-                    rawText = fullText,
-                    targets = freshTargets,
-                    source = ReadSource.ACCESSIBILITY,
-                    packageName = windowPkg
-                )
-            } else {
-                null
-            }
-
-            if (parsed == null) {
-                val diagnosticCandidate = if (visibleText.length >= 15) visibleText else fullText
-                if ((isMonitoredDriverPackage(windowPkg) || freshTargets.readAllApps) &&
-                    looksWorthRecordingForDiagnostic(diagnosticCandidate)
-                ) {
-                    app.rideRepository.recordRawOfferDiagnostic(
-                        com.example.domain.OfferDiagnosticRecord(
-                            timestampMillis = System.currentTimeMillis(),
-                            packageName = windowPkg,
-                            source = ReadSource.ACCESSIBILITY,
-                            platform = RidePlatform.fromPackageOrText(windowPkg, diagnosticCandidate),
-                            rawText = diagnosticCandidate.trim().take(4000),
-                            parsedRide = null
-                        )
-                    )
-                }
-                continue
-            }
-
-            matchedAny = true
-            val signature = OverlayHudManager.buildRideSignature(parsed)
-            if (OverlayHudManager.shouldSkipForDismissedOffer(parsed.platform, signature)) {
-                continue
-            }
-
-            val now = System.currentTimeMillis()
-            // Antirrepetição (Rodada 5): só mostra e notifica oferta nova
-            // (valor/km diferentes) e com no mínimo 5 s desde o card
-            // anterior da plataforma; a mesma oferta só volta depois de
-            // 2 min. Sem isso, cada mudança da tela da Uber republicava a
-            // leitura velha e a notificação enchia a barra. A revarredura
-            // a cada 2 s lê a oferta de novo depois do intervalo, então
-            // oferta de verdade não se perde.
-            if (!OverlayHudManager.offerCooldown.shouldShow(parsed.platform, signature, now)) {
-                continue
-            }
-            if (!OverlayHudManager.tryClaimOfferIfFresh(parsed.platform, signature, now)) {
-                continue
-            }
-            OverlayHudManager.offerCooldown.recordShown(parsed.platform, signature, now)
-
-            val saved = app.rideRepository.recordRide(parsed, packageName = windowPkg)
-            if (freshTargets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(this@RideReaderAccessibilityService)) {
-                OverlayHudManager.showRide(
-                    context = this@RideReaderAccessibilityService,
-                    ride = saved,
-                    targets = freshTargets
-                )
-            }
-            RideNotificationHelper.showRideAlertNotification(this@RideReaderAccessibilityService, saved)
+            // Leitura de ofertas DESATIVADA (06/12/2026, a pedido do
+            // Luciano: "deixa quieto isso aí de ler tela"). O app não lê
+            // mais o card da corrida — o caminho agora são os botões
+            // "Aceitei" (Rodada 6), com GPS. O que continua aqui é só a
+            // detecção de fim de viagem lá em cima, que conclui a corrida
+            // que ele marcou como aceita. Sem parse, sem card, sem
+            // notificação de oferta.
+            continue
         }
         return matchedAny
     }
@@ -400,6 +290,10 @@ class RideReaderAccessibilityService : AccessibilityService() {
             isReadingActive = !paused,
             targets = app?.rideRepository?.cachedTargets
         )
+        // Serviço parado: os botões "Aceitei" somem junto (a bolha fica,
+        // para reabrir o app — os botões só fazem sentido com o turno
+        // rodando e o serviço ligado).
+        OverlayHudManager.hideAcceptButtons()
         serviceScope.cancel()
     }
 
@@ -453,19 +347,6 @@ class RideReaderAccessibilityService : AccessibilityService() {
         return RidePlatform.entries.any { platform ->
             platform.packageHints.any { hint -> pkg.contains(hint, ignoreCase = true) }
         }
-    }
-
-    private fun looksWorthRecordingForDiagnostic(text: String): Boolean {
-        if (text.length < 15) return false
-        val hasMoneyCue = text.contains("R$", ignoreCase = true) ||
-            text.contains("BRL", ignoreCase = true) ||
-            Regex("""\b\d{1,3},\d{2}\b""").containsMatchIn(text)
-        val hasRouteOrActionCue = text.contains("km", ignoreCase = true) ||
-            text.contains("min", ignoreCase = true) ||
-            text.contains("aceitar", ignoreCase = true) ||
-            text.contains("ofere", ignoreCase = true) ||
-            text.contains("tarifa", ignoreCase = true)
-        return hasMoneyCue && hasRouteOrActionCue
     }
 
     private fun extractNodeText(

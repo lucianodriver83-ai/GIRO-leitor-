@@ -118,6 +118,14 @@ fun ReaderScreen(
         viewModel.refreshPermissions()
     }
 
+    // Localização aproximada (botão "Aceitei" grava a região da corrida).
+    // Opcional: sem ela o botão funciona mesmo assim, só sem região.
+    val locationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.refreshPermissions()
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -322,6 +330,52 @@ fun ReaderScreen(
                 }
             }
 
+            // Localização para a região do aceite (botão "Aceitei")
+            if (!uiState.isLocationGranted) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
+                        ),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary),
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ative a localização para saber a região",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Quando você toca em \"Aceitei\", o app guarda o bairro da corrida para mostrar as melhores regiões no GIRO. Só usa a localização nesse momento, não rastreia você.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Button(
+                                onClick = {
+                                    locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("grant_location_button")
+                            ) {
+                                Text("Ativar")
+                            }
+                        }
+                    }
+                }
+            }
+
             // Latest Telemetry Card or Empty State
             item {
                 val latest = uiState.latestRide
@@ -415,7 +469,7 @@ fun ReaderScreen(
             // Screen Reading Engines Header
             item {
                 Text(
-                    text = "MODOS DE LEITURA DE TELA",
+                    text = "AUTOMÁTICO E BOTÕES",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
@@ -425,9 +479,9 @@ fun ReaderScreen(
             // 1. Accessibility Service
             item {
                 EngineToggleCard(
-                    title = "Leitor Automático (Acessibilidade)",
+                    title = "Conclusão automática (Acessibilidade)",
                     subtitle = if (uiState.isAccessibilityEnabled) {
-                        "Ativo — lê ofertas de Uber, 99 e inDrive sem pesar na RAM"
+                        "Ativo — conclui sozinha a corrida que você marcou como aceita, quando aparece a tela de avaliação"
                     } else {
                         "Toque para ativar 'Giro Leitor Automático' nas configurações"
                     },
@@ -810,7 +864,7 @@ private fun EmptyTelemetryCard(onTestClick: () -> Unit) {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Ative o Leitor Automático ou Compartilhe a Tela. Você também pode colar um texto ou print para testar agora.",
+                text = "Ative o Leitor Automático. Você também pode colar um texto ou print para testar agora.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
