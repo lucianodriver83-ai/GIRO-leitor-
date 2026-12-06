@@ -64,7 +64,6 @@ data class ReaderUiState(
     val recentRides: List<ParsedRide> = emptyList(),
     val isAccessibilityEnabled: Boolean = false,
     val isAccessibilityConnected: Boolean = false,
-    val isScreenShareRunning: Boolean = false,
     val isOverlayGranted: Boolean = false,
     val isNotificationsGranted: Boolean = true,
     val isScanningImage: Boolean = false,
@@ -149,11 +148,10 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
     private val permissionsTuple = combine(
         _isAccessibilitySettingsOn,
         repository.isAccessibilityRunning,
-        repository.isScreenShareRunning,
         _isOverlayGranted,
         _isNotificationsGranted
-    ) { a11ySetting, a11yConnected, screenShare, overlay, notifications ->
-        Quintuple(a11ySetting, a11yConnected, screenShare, overlay, notifications)
+    ) { a11ySetting, a11yConnected, overlay, notifications ->
+        Quadruple(a11ySetting, a11yConnected, overlay, notifications)
     }
 
     private val filterTuple = combine(
@@ -210,9 +208,8 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             recentRides = history,
             isAccessibilityEnabled = perms.first,
             isAccessibilityConnected = perms.second,
-            isScreenShareRunning = perms.third,
-            isOverlayGranted = perms.fourth,
-            isNotificationsGranted = perms.fifth,
+            isOverlayGranted = perms.third,
+            isNotificationsGranted = perms.fourth,
             isScanningImage = uiFlags.first,
             historyFilter = uiFlags.second,
             platformFilter = uiFlags.third,
@@ -238,12 +235,10 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
                 val todayGross = data.fifth.cashflow.todayAcceptedGross
                 val ctx = getApplication<Application>()
                 val accOn = RideReaderAccessibilityService.isEnabledInSettings(ctx)
-                val screenShareOn = repository.isScreenShareRunning.value
-                val readingActive = !targets.isShiftPaused && (accOn || repository.isAccessibilityRunning.value || screenShareOn)
+                val readingActive = !targets.isShiftPaused && (accOn || repository.isAccessibilityRunning.value)
                 OverlayHudManager.syncFloatingButtonFromState(
                     context = ctx,
                     isReadingActive = readingActive,
-                    isScreenShareRunning = screenShareOn,
                     targets = targets,
                     todayAcceptedGross = todayGross
                 )
@@ -258,13 +253,11 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
         _isAccessibilitySettingsOn.value = accOn
         _isOverlayGranted.value = overlayOn
         _isNotificationsGranted.value = RideNotificationHelper.areNotificationsAllowed(ctx)
-        val screenShareOn = repository.isScreenShareRunning.value
         val cached = repository.cachedTargets
-        val readingActive = !cached.isShiftPaused && (accOn || repository.isAccessibilityRunning.value || screenShareOn)
+        val readingActive = !cached.isShiftPaused && (accOn || repository.isAccessibilityRunning.value)
         OverlayHudManager.syncFloatingButtonFromState(
             context = ctx,
             isReadingActive = readingActive,
-            isScreenShareRunning = screenShareOn,
             targets = cached,
             todayAcceptedGross = repository.cachedTodayAcceptedGross
         )
@@ -395,11 +388,10 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.setLatestRidePreview(RideOfferParser.recalculate(current, newTargets))
             }
             val readingActive = !newTargets.isShiftPaused &&
-                (_isAccessibilitySettingsOn.value || repository.isAccessibilityRunning.value || repository.isScreenShareRunning.value)
+                (_isAccessibilitySettingsOn.value || repository.isAccessibilityRunning.value)
             OverlayHudManager.syncFloatingButtonFromState(
                 context = getApplication(),
                 isReadingActive = readingActive,
-                isScreenShareRunning = repository.isScreenShareRunning.value,
                 targets = newTargets,
                 todayAcceptedGross = repository.cachedTodayAcceptedGross
             )
@@ -413,17 +405,11 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             val updated = current.copy(isShiftPaused = paused)
             repository.saveTargets(updated)
             val ctx = getApplication<Application>()
-            if (paused && repository.isScreenShareRunning.value) {
-                runCatching {
-                    ctx.startService(com.example.service.ScreenCaptureService.createStopIntent(ctx))
-                }
-            }
             val readingActive = !paused &&
-                (_isAccessibilitySettingsOn.value || repository.isAccessibilityRunning.value || repository.isScreenShareRunning.value)
+                (_isAccessibilitySettingsOn.value || repository.isAccessibilityRunning.value)
             OverlayHudManager.syncFloatingButtonFromState(
                 context = ctx,
                 isReadingActive = readingActive,
-                isScreenShareRunning = repository.isScreenShareRunning.value && !paused,
                 targets = updated,
                 todayAcceptedGross = repository.cachedTodayAcceptedGross
             )
@@ -563,6 +549,13 @@ class RotaLucroViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
     }
+
+    private data class Quadruple<A, B, C, D>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D
+    )
 
     private data class Quintuple<A, B, C, D, E>(
         val first: A,

@@ -1,10 +1,8 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -33,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.BatterySaver
-import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.ImageSearch
@@ -78,14 +75,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.domain.RideDecisionStatus
 import com.example.domain.RideShareFormatter
-import com.example.service.ScreenCaptureService
 import com.example.ui.components.DailyGoalProgressStrip
 import com.example.ui.components.EngineToggleCard
 import com.example.ui.components.LatestRideTelemetryCard
@@ -117,27 +112,6 @@ fun ReaderScreen(
     var showPasteSheet by remember { mutableStateOf(false) }
     var showEditGoalDialog by remember { mutableStateOf(false) }
 
-    val screenShareLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            val serviceIntent = ScreenCaptureService.createStartIntent(
-                context = context,
-                resultCode = result.resultCode,
-                data = result.data!!
-            )
-            ContextCompat.startForegroundService(context, serviceIntent)
-        }
-    }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) {
-        viewModel.refreshPermissions()
-        val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        screenShareLauncher.launch(mgr.createScreenCaptureIntent())
-    }
-
     val notificationOnlyLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
@@ -149,21 +123,6 @@ fun ReaderScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.analyzePhotoUri(uri)
-        }
-    }
-
-    fun launchScreenShareFlow() {
-        if (uiState.isScreenShareRunning) {
-            context.startService(ScreenCaptureService.createStopIntent(context))
-            return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !com.example.service.RideNotificationHelper.areNotificationsAllowed(context)
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            screenShareLauncher.launch(mgr.createScreenCaptureIntent())
         }
     }
 
@@ -182,7 +141,7 @@ fun ReaderScreen(
             // Hero Cockpit Banner
             item {
                 HeroCockpitBanner(
-                    isReadingActive = !uiState.targets.isShiftPaused && (uiState.isAccessibilityConnected || uiState.isScreenShareRunning),
+                    isReadingActive = !uiState.targets.isShiftPaused && uiState.isAccessibilityConnected,
                     isShiftPaused = uiState.targets.isShiftPaused,
                     hasHtmlApp = uiState.targets.htmlAppUrl.isNotBlank(),
                     onOpenHtmlApp = {
@@ -479,23 +438,7 @@ fun ReaderScreen(
                 )
             }
 
-            // 2. Screen Sharing (MediaProjection + OCR)
-            item {
-                EngineToggleCard(
-                    title = "Compartilhar Tela ao Vivo (OCR)",
-                    subtitle = if (uiState.isScreenShareRunning) {
-                        "Compartilhamento ativo — toque aqui para pausar a leitura por vídeo"
-                    } else {
-                        "Compartilhe a tela com o Giro Leitor para leitura visual via OCR"
-                    },
-                    active = uiState.isScreenShareRunning,
-                    icon = Icons.Filled.Cast,
-                    testTag = "toggle_screenshare_card",
-                    onClick = { launchScreenShareFlow() }
-                )
-            }
-
-            // 3. Floating Button & Overlay HUD
+            // 2. Floating Button & Overlay HUD
             item {
                 EngineToggleCard(
                     title = "Botão e Card Flutuante por cima dos apps",
@@ -1037,7 +980,7 @@ private fun DeviceCompatibilityCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "• Moto G35 / Android 14+: chave de Acessibilidade cinza/bloqueada? Info do App → 3 pontinhos (⋮) → Permitir configurações restritas, depois volte e ative 'Giro Leitor Automático'.\n• Sem aparecer botão '● GIRO'? Ative 'Sobrepor a outros apps' ou ligue 'Compartilhar Tela ao Vivo (OCR)' como alternativa.\n• Xiaomi / Poco: Info do App → Outras permissões → 'Exibir janelas pop-up em 2º plano' e Bateria 'Sem restrições'.",
+                text = "• Moto G35 / Android 14+: chave de Acessibilidade cinza/bloqueada? Info do App → 3 pontinhos (⋮) → Permitir configurações restritas, depois volte e ative 'Giro Leitor Automático'.\n• Sem aparecer botão '● GIRO'? Ative 'Sobrepor a outros apps'.\n• Xiaomi / Poco: Info do App → Outras permissões → 'Exibir janelas pop-up em 2º plano' e Bateria 'Sem restrições'.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -47,7 +47,6 @@ enum class RideVerdict(val label: String, val subtitle: String) {
 
 enum class ReadSource(val label: String) {
     ACCESSIBILITY("Leitor Automático"),
-    SCREEN_SHARE("Compartilhar Tela"),
     PHOTO_OCR("Print / Foto"),
     MANUAL_PASTE("Texto Colado")
 }

@@ -98,7 +98,7 @@ object RideOfferParser {
     )
 
     private val uiNoiseRegex = Regex(
-        """^(uber|uberx|uber comfort|uber black|uber bag|uber flash|uber promo|uber priority|uber vip|99pop|99moto|99plus|99negocia|99entrega|99comfort|99|indrive|ifood|ifood entrega|lalamove|aceitar|recusar|ofertar|ofereça|viagem|corrida|entrega|coleta|retirada|embarque|desembarque|até embarque|local de partida|ponto de partida|ponto de encontro|local de embarque|local de destino|dinheiro|pagamento em dinheiro|pagamento no app|pagamento|app|dinheiro ou pix|pix ou dinheiro|dinheiro/pix|pix/dinheiro|cartão|cartão de crédito|cartão ou pix|crédito|débito|voucher|pix|maquininha|prioridade|prioritário|preferencial|conforto|econômico|economico|exclusiva|exclusivo|nova corrida|corrida rápida|viagem rápida|corrida exclusiva|radar|turbo|promo|flash|bag|vip|bônus|dinâmico|preço dinâmico|online|offline|verificado|motorista verificado|passageiro verificado|viagem com parada|viagem com 1 parada|com parada|parada adicionada|alta demanda|tocar para aceitar|toque para aceitar|deslize para aceitar|mais detalhes|ver detalhes)$""",
+        """^(uber|uberx|uber comfort|uber black|uber bag|uber flash|uber promo|uber priority|uber vip|99pop|99moto|99plus|99negocia|99entrega|99comfort|99|indrive|ifood|ifood entrega|lalamove|aceitar|recusar|ofertar|ofereça|viagem|corrida|entrega|coleta|retirada|embarque|desembarque|até embarque|local de partida|ponto de partida|ponto de encontro|local de embarque|local de destino|dinheiro|pagamento em dinheiro|pagamento no app|pagamento|app|dinheiro ou pix|pix ou dinheiro|dinheiro/pix|pix/dinheiro|cartão|cartão de crédito|cartão ou pix|crédito|débito|voucher|pix|maquininha|prioridade|prioritário|preferencial|conforto|econômico|economico|exclusiva|exclusivo|nova corrida|corrida rápida|viagem rápida|corrida exclusiva|radar|turbo|promo|flash|bag|vip|bônus|dinâmico|preço dinâmico|online|offline|verificado|adolescente|motorista verificado|passageiro verificado|viagem com parada|viagem com 1 parada|com parada|parada adicionada|alta demanda|tocar para aceitar|toque para aceitar|deslize para aceitar|mais detalhes|ver detalhes|\d+[.,]\d+\s*[x×])$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -123,7 +123,7 @@ object RideOfferParser {
     )
 
     private val explicitOfferTriggerRegex = Regex(
-        """\b(aceitar(?:\s+(?:corrida|viagem|entrega|oferta|por|tudo))?|aceite|recusar|ofere[çc]a|oferecer|ofertar|fazer\s+(?:oferta|contraproposta)|enviar\s+(?:proposta|oferta)|propor|negociar|confirmar|corresponder|match|selecionar(?:\s+viagem)?|pegar(?:\s+(?:corrida|viagem))?|deslize(?:\s+para\s+aceitar)?|to(?:car|que)\s+para\s+aceitar|radar\s+de\s+viagens|corrida\s+exclusiva|viagem\s+exclusiva|nova\s+corrida|oferta\s+de\s+corrida|ganho\s+estimado|pre[çc]o\s+din[âa]mico|tarifa\s+din[âa]mica|chamado|solicita[çc][ãa]o|at[ée]\s+(?:embarque|o\s+local\s+de\s+partida|o\s+passageiro)|coleta)\b""",
+        """\b(aceitar(?:\s+(?:corrida|viagem|entrega|oferta|por|tudo))?|aceite|recusar|ofere[çc]a|oferecer|ofertar|fazer\s+(?:oferta|contraproposta)|enviar\s+(?:proposta|oferta)|propor|negociar|confirmar|corresponder|match|selecionar(?:\s+viagem)?|pegar(?:\s+(?:corrida|viagem))?|deslize(?:\s+para\s+aceitar)?|to(?:car|que)\s+para\s+aceitar|tenho\s+interesse|radar\s+de\s+viagens|corrida\s+exclusiva|viagem\s+exclusiva|nova\s+corrida|oferta\s+de\s+corrida|ganho\s+estimado|pre[çc]o\s+din[âa]mico|tarifa\s+din[âa]mica|chamado|solicita[çc][ãa]o|at[ée]\s+(?:embarque|o\s+local\s+de\s+partida|o\s+passageiro)|coleta)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -150,7 +150,10 @@ object RideOfferParser {
 
         val hasExplicitOfferAction = explicitOfferTriggerRegex.containsMatchIn(cleaned)
         val platform = RidePlatform.fromPackageOrText(packageName, cleaned)
-        val isAutomaticSource = source == ReadSource.ACCESSIBILITY || source == ReadSource.SCREEN_SHARE
+        // A leitura automática agora é só por acessibilidade (Rodada 5:
+        // o compartilhamento de tela foi removido). Fonte automática tem
+        // portões mais rígidos: só dispara com oferta de verdade.
+        val isAutomaticSource = source == ReadSource.ACCESSIBILITY
         if (isAutomaticSource) {
             if (platform == RidePlatform.GENERIC && !targets.readAllApps) return null
             if (selfAppNoiseRegex.containsMatchIn(cleaned)) return null
@@ -268,6 +271,9 @@ object RideOfferParser {
         var mainFare = 0.0
         var bonusFare = 0.0
         var isFareUncertain = false
+        // "Aceitar por R$ X" é a tarifa com certeza — a correção da tarifa
+        // para a tela dividida nunca troca uma tarifa explícita.
+        var fareCameFromExplicit = false
 
         if (hasExplicitCurrency) {
             val explicitMainCandidates = regularCandidates.filter { it.isExplicitMainOffer }
@@ -278,6 +284,7 @@ object RideOfferParser {
                 distinctExplicit.size == 1 -> {
                     mainFare = explicitMainCandidates.first().value
                     bonusFare = bonusAmounts.sum()
+                    fareCameFromExplicit = true
                 }
                 distinctExplicit.size > 1 -> {
                     isFareUncertain = true
@@ -404,6 +411,48 @@ object RideOfferParser {
             }
         }
 
+        // Janela do tablet em paisagem: a Uber mostra o mapa à esquerda e
+        // o card da oferta à direita, então a mesma janela traz outros
+        // valores em R$ que não são a tarifa — a pílula de ganhos do dia
+        // ("R$ 86,88") e o banner do plano de proteção ("cobertura de até
+        // R$ 4000"). Sem tarifa explícita ("Aceitar por R$ X"), a primeira
+        // candidata vira a tarifa — e a pílula vem primeiro na tela. Quando
+        // a tarifa escolhida não bate com taxa declarada × trechos, mas
+        // outra candidata na tela bate, usa a candidata consistente. Não
+        // inventa valor: só escolhe entre os que já estavam na tela. (A
+        // tarifa explícita nunca é trocada: "Aceitar por R$ X" é a tarifa.)
+        val statedRate = statedRatePerKmRegex.find(cleaned)
+            ?.groupValues?.get(1)?.let { parsePtNumber(it) }
+        if (!fareCameFromExplicit && !isFareUncertain && mainFare > 0.0 &&
+            statedRate != null && statedRate > 0.0 && distancesKm.size >= 2
+        ) {
+            val legsKm = pickupKm + tripKm
+            if (legsKm > 0.0) {
+                val currentRatio = (mainFare + bonusFare) / statedRate / legsKm
+                if (currentRatio !in 0.7..1.4) {
+                    val consistent = regularCandidates
+                        .map { round2(it.value) }
+                        .distinct()
+                        .filter { it != round2(mainFare) }
+                        .map { it to ((it + bonusFare) / statedRate / legsKm) }
+                        // A candidata de reposição tem que bater QUASE exato
+                        // com taxa × trechos (a taxa é arredondada em 2 casas
+                        // e os trechos em 1, então ~15% de folga basta). Com
+                        // a faixa larga do guarda (0,7–1,4), o valor incluído
+                        // da corrida longa da 99 (R$ 15,50 ÷ 2,20 = 7,05 km
+                        // contra 8,8 km, razão 0,80) seria "corrigido" para
+                        // R$ 15,50 — errado: aquele cartão tem que ficar
+                        // incompleto, porque a taxa é a base antes do
+                        // multiplicador.
+                        .filter { (_, ratio) -> ratio in 0.85..1.18 }
+                        .minByOrNull { (_, ratio) -> kotlin.math.abs(ratio - 1.0) }
+                    if (consistent != null) {
+                        mainFare = consistent.first
+                    }
+                }
+            }
+        }
+
         // A 99 mostra "R$ 2,20 por km" no cartão de corrida longa, mas esse é
         // o valor BASE, antes do multiplicador (x2,0) e do valor incluído
         // (R$ 15,50): valor ÷ taxa NÃO bate com os trechos (R$ 54,89 ÷ 2,20
@@ -412,8 +461,6 @@ object RideOfferParser {
         // número está certo — marca incompleto em vez de mostrar um veredito
         // que pode estar errado. Nunca inventa uma distância total.
         if (!isFareUncertain && distancesKm.size >= 2 && durationsMin.size >= 2) {
-            val statedRate = statedRatePerKmRegex.find(cleaned)
-                ?.groupValues?.get(1)?.let { parsePtNumber(it) }
             if (statedRate != null && statedRate > 0.0) {
                 val legsKm = pickupKm + tripKm
                 val impliedKm = (mainFare + bonusFare) / statedRate
@@ -659,6 +706,14 @@ object RideOfferParser {
             if (line.matches(Regex("""(?i)^\s*x\s*\d{1,2}[.,]\d{0,2}\s*$""")) ||
                 line.contains("área de risco", ignoreCase = true)
             ) {
+                prevWasMetricLine = false
+                justCapturedOriginFromMetric = false
+                continue
+            }
+            // "4,94 · 367 corridas · Perfil Premium" é a nota do passageiro
+            // com o total de corridas — a vírgula decimal não faz dela um
+            // endereço.
+            if (line.matches(Regex("""(?i)^\s*\d[.,]\d{1,2}\b.*\bcorridas\b.*$"""))) {
                 prevWasMetricLine = false
                 justCapturedOriginFromMetric = false
                 continue

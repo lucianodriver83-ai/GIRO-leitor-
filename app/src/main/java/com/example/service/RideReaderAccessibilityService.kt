@@ -29,7 +29,6 @@ class RideReaderAccessibilityService : AccessibilityService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lastScanByPkg = ConcurrentHashMap<String, Long>()
     private val pendingRetryJobs = ConcurrentHashMap<String, Job>()
-    private val lastAnalyzedByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
     // Telas de fim de viagem disparam vários eventos seguidos (a tela de
     // avaliação muda enquanto o motorista toca nas estrelas): sem essa
     // trava, cada evento leria o banco de novo. A marcação em si já é
@@ -60,7 +59,6 @@ class RideReaderAccessibilityService : AccessibilityService() {
                     OverlayHudManager.syncFloatingButtonFromState(
                         context = this@RideReaderAccessibilityService,
                         isReadingActive = !targets.isShiftPaused,
-                        isScreenShareRunning = app.rideRepository.isScreenShareRunning.value,
                         targets = targets,
                         todayAcceptedGross = todayGross
                     )
@@ -71,10 +69,60 @@ class RideReaderAccessibilityService : AccessibilityService() {
         OverlayHudManager.syncFloatingButtonFromState(
             context = this,
             isReadingActive = initialTargets?.isShiftPaused != true,
-            isScreenShareRunning = app?.rideRepository?.isScreenShareRunning?.value == true,
             targets = initialTargets,
             todayAcceptedGross = app?.rideRepository?.cachedTodayAcceptedGross
         )
+        if (app != null) startPeriodicRescan(app)
+    }
+
+    /**
+     * Revarredura periódica (Rodada 5, 06/12/2026): no Tab A9 em tela
+     * dividida, a janela secundária nem sempre gera
+     * TYPE_WINDOW_CONTENT_CHANGED — o app em segundo plano pode ficar
+     * pausado e o sistema não entrega os eventos. Sem eventos, o serviço
+     * nunca escaneava e a bolha ficava presa na última leitura (foi o que
+     * aconteceu com o inDrive R$ 10,18: o app nem estava ligado). A cada
+     * 2 s, se houver janela de app de corrida visível e o turno não estiver
+     * pausado, re-escaneia as janelas. A deduplicação por assinatura (90 s
+     * por plataforma) já impede cartão e registro duplicados, e o intervalo
+     * mínimo de 1 s por pacote evita dobrar o trabalho do caminho por
+     * eventos. Só extrai texto quando há janela de corrida visível, para
+     * não gastar bateria à toa. O laço morre com o serviço (serviceScope
+     * é cancelado no onDestroy).
+     */
+    private fun startPeriodicRescan(app: RotaLucroApp) {
+        serviceScope.launch {
+            while (isActive) {
+                delay(2000L)
+                val freshTargets = try {
+                    app.rideRepository.getCurrentTargets()
+                } catch (_: Exception) {
+                    continue
+                }
+                if (freshTargets.isShiftPaused) continue
+                val now = System.currentTimeMillis()
+                val roots = collectVisibleAppRoots(null)
+                val payloads = roots.mapNotNull { root ->
+                    val pkg = root.packageName?.toString()?.takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                    if (pkg == packageName) return@mapNotNull null
+                    if (!freshTargets.readAllApps && !isMonitoredDriverPackage(pkg)) return@mapNotNull null
+                    if (now - (lastScanByPkg[pkg] ?: 0L) < 1000L) return@mapNotNull null
+                    lastScanByPkg[pkg] = now
+                    val visibleText = extractNodeText(root, includeInvisible = false)
+                    val fullText = if (isMonitoredDriverPackage(pkg)) {
+                        extractNodeText(root, includeInvisible = true)
+                    } else {
+                        visibleText
+                    }
+                    val bestText = if (visibleText.length >= 8) visibleText else fullText
+                    if (bestText.length < 8) null else Triple(pkg, visibleText, fullText)
+                }
+                if (payloads.isNotEmpty()) {
+                    analyzeWindowTextPayloads(app, freshTargets, payloads)
+                }
+            }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -246,14 +294,20 @@ class RideReaderAccessibilityService : AccessibilityService() {
             }
 
             val now = System.currentTimeMillis()
-            val prev = lastAnalyzedByPlatform[parsed.platform]
-            if (prev != null && prev.first == signature && (now - prev.second) < 90_000L) {
+            // Antirrepetição (Rodada 5): só mostra e notifica oferta nova
+            // (valor/km diferentes) e com no mínimo 5 s desde o card
+            // anterior da plataforma; a mesma oferta só volta depois de
+            // 2 min. Sem isso, cada mudança da tela da Uber republicava a
+            // leitura velha e a notificação enchia a barra. A revarredura
+            // a cada 2 s lê a oferta de novo depois do intervalo, então
+            // oferta de verdade não se perde.
+            if (!OverlayHudManager.offerCooldown.shouldShow(parsed.platform, signature, now)) {
                 continue
             }
             if (!OverlayHudManager.tryClaimOfferIfFresh(parsed.platform, signature, now)) {
                 continue
             }
-            lastAnalyzedByPlatform[parsed.platform] = signature to now
+            OverlayHudManager.offerCooldown.recordShown(parsed.platform, signature, now)
 
             val saved = app.rideRepository.recordRide(parsed, packageName = windowPkg)
             if (freshTargets.autoOverlayEnabled && OverlayHudManager.canDrawOverlays(this@RideReaderAccessibilityService)) {
@@ -307,7 +361,7 @@ class RideReaderAccessibilityService : AccessibilityService() {
             return
         }
 
-        when (event.kind) {
+        val marked = when (event.kind) {
             com.example.domain.TripEndEventKind.CANCELLATION -> {
                 app.rideRepository.markRideRefusedAutomatically(ride.id)?.let { updated ->
                     RideNotificationHelper.showTripEndNotification(this, updated, wasCancelled = true)
@@ -324,6 +378,12 @@ class RideReaderAccessibilityService : AccessibilityService() {
                 }
             }
         }
+        if (marked != null) {
+            // A viagem acabou (ou foi cancelada): a oferta não existe mais.
+            // Tira o card e a notificação dessa plataforma na hora, em vez
+            // de esperar os 25 s do sumiço automático.
+            OverlayHudManager.hidePlatform(event.platform)
+        }
     }
 
     override fun onInterrupt() {
@@ -334,12 +394,10 @@ class RideReaderAccessibilityService : AccessibilityService() {
         super.onDestroy()
         val app = application as? RotaLucroApp
         app?.rideRepository?.setAccessibilityRunning(false)
-        val screenShareActive = app?.rideRepository?.isScreenShareRunning?.value == true
         val paused = app?.rideRepository?.cachedTargets?.isShiftPaused == true
         OverlayHudManager.syncFloatingButtonFromState(
             context = this,
-            isReadingActive = !paused && screenShareActive,
-            isScreenShareRunning = screenShareActive,
+            isReadingActive = !paused,
             targets = app?.rideRepository?.cachedTargets
         )
         serviceScope.cancel()

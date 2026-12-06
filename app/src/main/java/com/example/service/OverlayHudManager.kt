@@ -25,6 +25,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.example.RotaLucroApp
 import com.example.domain.DriverTargets
+import com.example.domain.OfferCooldown
 import com.example.domain.OverlayPosition
 import com.example.domain.ParsedRide
 import com.example.domain.RatingStatus
@@ -63,8 +64,18 @@ object OverlayHudManager {
 
     private var windowManager: WindowManager? = null
     private val activeSlots = linkedMapOf<RidePlatform, OverlaySlot>()
-    private val dismissedSignaturesByPlatform = ConcurrentHashMap<RidePlatform, String>()
-    private val recentRecordedByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
+    // Oferta dispensada (toque no card ou sumiu sozinha): guarda a
+    // assinatura E a hora. A dispensa dura 2 minutos — depois disso a
+    // mesma oferta pode voltar, porque aí é uma nova ocorrência (a corrida
+    // foi oferecida de novo), não a leitura velha se repetindo.
+    private val dismissedSignaturesByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
+
+    /**
+     * Antirrepetição (Rodada 5): uma única instância para todo o app —
+     * o serviço de acessibilidade pergunta aqui antes de mostrar ou
+     * notificar uma oferta. Ver [OfferCooldown].
+     */
+    val offerCooldown = OfferCooldown()
 
     private var floatingBtnView: TextView? = null
     private var floatingBtnParams: WindowManager.LayoutParams? = null
@@ -72,7 +83,6 @@ object OverlayHudManager {
     private var floatingBtnY: Int? = null
     private var floatingPillExpanded: Boolean = false
     private var floatingReadingActive: Boolean = false
-    private var floatingScreenShareRunning: Boolean = false
     private var floatingShiftPaused: Boolean = false
     private var floatingTodayAcceptedGross: Double = 0.0
     private var floatingDailyGoalBrl: Double = 250.0
@@ -83,13 +93,19 @@ object OverlayHudManager {
     fun buildRideSignature(ride: ParsedRide): String {
         val fareRounded = (ride.totalFare * 100.0).roundToInt() / 100.0
         val kmRounded = (ride.totalKm * 10.0).roundToInt() / 10.0
+        // Valor + km definem a oferta. Os minutos não entram: eles variam
+        // sozinhos na tela (contagem do embarque) e não fazem da mesma
+        // oferta uma oferta nova.
         return "${ride.platform.name}|$fareRounded|$kmRounded"
     }
 
-    /**
-     * Prevents AccessibilityService and ScreenCaptureService (if both are active)
-     * or lingering offer screens from recording duplicate rides or popping up repeatedly.
-     */
+    // Guarda contra registro duplicado no banco: a mesma oferta lida de
+    // novo em menos de 90 s não vira outro registro (a exportação para o
+    // GIRO não pode duplicar a corrida). Isso é o guarda do BANCO — o
+    // guarda da TELA (card e notificação) é o [offerCooldown], com regras
+    // próprias (5 s entre cards, 2 min para a mesma oferta voltar).
+    private val recentRecordedByPlatform = ConcurrentHashMap<RidePlatform, Pair<String, Long>>()
+
     fun tryClaimOfferIfFresh(
         platform: RidePlatform,
         signature: String,
@@ -106,11 +122,22 @@ object OverlayHudManager {
 
     fun shouldSkipForDismissedOffer(signature: String): Boolean {
         if (signature.isEmpty()) return false
-        return dismissedSignaturesByPlatform.values.any { it == signature }
+        val now = System.currentTimeMillis()
+        return dismissedSignaturesByPlatform.values.any { (dismissed, atMillis) ->
+            dismissed == signature && now - atMillis < OfferCooldown.SAME_OFFER_RESHOW_MILLIS
+        }
     }
 
     fun shouldSkipForDismissedOffer(platform: RidePlatform, signature: String): Boolean {
-        return signature.isNotEmpty() && dismissedSignaturesByPlatform[platform] == signature
+        if (signature.isEmpty()) return true
+        val dismissed = dismissedSignaturesByPlatform[platform] ?: return false
+        if (dismissed.first != signature) return false
+        // Dispensada há mais de 2 min: é nova ocorrência, pode voltar.
+        if (System.currentTimeMillis() - dismissed.second >= OfferCooldown.SAME_OFFER_RESHOW_MILLIS) {
+            dismissedSignaturesByPlatform.remove(platform)
+            return false
+        }
+        return true
     }
 
     fun showRide(
@@ -129,7 +156,7 @@ object OverlayHudManager {
         } else {
             // A genuinely new offer arrived on this platform; clear prior dismissed signature
             val prevDismissed = dismissedSignaturesByPlatform[ride.platform]
-            if (prevDismissed != null && prevDismissed != signature) {
+            if (prevDismissed != null && prevDismissed.first != signature) {
                 dismissedSignaturesByPlatform.remove(ride.platform)
             }
         }
@@ -149,6 +176,9 @@ object OverlayHudManager {
             while (activeSlots.size >= MAX_SIMULTANEOUS_CARDS) {
                 val oldestKey = activeSlots.keys.firstOrNull() ?: break
                 removeSlotImmediate(oldestKey, markDismissed = false)
+                // O card despejado some: a notificação dele some junto,
+                // senão a barra fica com oferta que já não está na tela.
+                RideNotificationHelper.cancelRideAlertNotification(appContext, oldestKey)
             }
 
             val scale = targets.overlayScale.coerceIn(0.75f, 1.35f)
@@ -204,7 +234,6 @@ object OverlayHudManager {
     fun syncFloatingButtonFromState(
         context: Context,
         isReadingActive: Boolean,
-        isScreenShareRunning: Boolean,
         targets: DriverTargets? = null,
         todayAcceptedGross: Double? = null
     ) {
@@ -222,7 +251,6 @@ object OverlayHudManager {
         showFloatingButton(
             context = context,
             isReadingActive = isReadingActive,
-            isScreenShareRunning = isScreenShareRunning,
             isShiftPaused = paused,
             showDailyGoal = showGoal,
             dailyGoalBrl = goalBrl,
@@ -233,7 +261,6 @@ object OverlayHudManager {
     fun showFloatingButton(
         context: Context,
         isReadingActive: Boolean,
-        isScreenShareRunning: Boolean,
         isShiftPaused: Boolean = false,
         showDailyGoal: Boolean = floatingShowDailyGoal,
         dailyGoalBrl: Double = floatingDailyGoalBrl,
@@ -243,7 +270,6 @@ object OverlayHudManager {
         val appContext = context.applicationContext
         mainHandler.post {
             floatingReadingActive = isReadingActive
-            floatingScreenShareRunning = isScreenShareRunning
             floatingShiftPaused = isShiftPaused
             floatingShowDailyGoal = showDailyGoal
             floatingDailyGoalBrl = dailyGoalBrl
@@ -520,7 +546,11 @@ object OverlayHudManager {
     private fun removeSlotImmediate(platform: RidePlatform, markDismissed: Boolean) {
         val slot = activeSlots.remove(platform) ?: return
         if (markDismissed && slot.signature.isNotEmpty()) {
-            dismissedSignaturesByPlatform[platform] = slot.signature
+            dismissedSignaturesByPlatform[platform] = slot.signature to System.currentTimeMillis()
+            // O card sumiu (toque ou sozinho): a notificação dessa
+            // plataforma some junto. Sem isso, a notificação velha ficava
+            // na barra e o motorista achava que a oferta ainda estava lá.
+            RideNotificationHelper.cancelRideAlertNotification(slot.view.context, platform)
         }
         mainHandler.removeCallbacks(slot.autoDismissRunnable)
         val wm = windowManager
@@ -563,6 +593,20 @@ object OverlayHudManager {
             OverlayPosition.BOTTOM_RIGHT -> (screenWidth - widthPx - marginH).coerceAtLeast(0) to (screenHeight - estCardHeight - marginV).coerceAtLeast(marginV)
             OverlayPosition.CUSTOM -> targets.overlayCustomX.coerceIn(0, (screenWidth - widthPx).coerceAtLeast(0)) to
                 targets.overlayCustomY.coerceIn(dp(context, 24), (screenHeight - dp(context, 100)).coerceAtLeast(dp(context, 24)))
+        }
+
+        // Tablet em paisagem (Rodada 5, 06/12/2026): a Uber mostra o mapa à
+        // esquerda e o card da oferta à direita — um card no centro-cima
+        // cobre o valor da oferta (nas fotos do Luciano, a bolha tapava o
+        // "R$ 25,07" e o "R$ 41,01") e ainda atrapalha o OCR do valor. Em
+        // tela bem mais larga que alta, o card novo começa à esquerda,
+        // sobre o mapa, sem tapar a oferta. Só vale para a posição padrão
+        // (TOP_CENTER): quem escolheu outra posição ou arrastou o card
+        // (CUSTOM) não é mexido.
+        if (targets.overlayPosition == OverlayPosition.TOP_CENTER &&
+            screenWidth > (screenHeight * 1.15f).roundToInt()
+        ) {
+            startX = marginH
         }
 
         // If another platform card is already on screen (simultaneous split-screen rides),
@@ -922,13 +966,11 @@ object OverlayHudManager {
                         val remaining = (latestTargets.dailyEarningsGoalBrl - updatedEarned).coerceAtLeast(0.0)
                         val activeNow = !latestTargets.isShiftPaused && (
                             repo.isAccessibilityRunning.value ||
-                                RideReaderAccessibilityService.isEnabledInSettings(context) ||
-                                repo.isScreenShareRunning.value
+                                RideReaderAccessibilityService.isEnabledInSettings(context)
                             )
                         syncFloatingButtonFromState(
                             context = context,
                             isReadingActive = activeNow,
-                            isScreenShareRunning = repo.isScreenShareRunning.value,
                             targets = latestTargets,
                             todayAcceptedGross = updatedEarned
                         )

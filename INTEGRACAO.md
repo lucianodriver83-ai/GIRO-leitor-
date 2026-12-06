@@ -68,7 +68,7 @@ Cada corrida em `corridas`:
 | `notaPassageiro` | `4.86` ou `null` | |
 | `veredito` | `"ÓTIMA"`, `"BOA"`, `"MAIS OU MENOS"`, `"RUIM"` | Veredito do Leitor na hora da oferta. |
 | `dadosIncompletos` | `true` / `false` | Verdadeiro quando o Leitor só capturou um trecho da oferta (ex.: só o embarque). O valor pode estar certo, mas km e minutos não são confiáveis. A importação importa o valor, mas marca a corrida como incompleta na tabela `leitorRides` (ver seção 5, regra 7). |
-| `origem` | `"Leitor Automático"`, `"Compartilhar Tela"`, `"Print / Foto"`, `"Texto Colado"` | De onde a leitura veio. |
+| `origem` | `"Leitor Automático"`, `"Print / Foto"`, `"Texto Colado"` | De onde a leitura veio. (Rodada 5: `"Compartilhar Tela"` não existe mais — a captura automática foi removida.) |
 | `id` | `0`, `1`, `2`… | **Não usar.** É o número interno do banco do celular; muda se reinstalar o app. |
 | `statusDecisao`, `aceita` | `"Concluída"`, `true` | Campos antigos, mantidos por compatibilidade. |
 

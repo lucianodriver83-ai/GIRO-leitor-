@@ -323,10 +323,112 @@ exportação (receita só confirmada com valor final confirmado).
 - As partes com Android/Room/Compose (serviço, repositório, banco,
   notificação) foram revisadas por leitura, mas **não compiladas aqui** —
   o primeiro build do Actions é a prova real delas. O detector, os
-  modelos e a exportação **foram** compilados e testados (59/59).
+  modelos e a exportação **foram** compilados e testados (na Rodada 4
+  eram 59/59; na Rodada 5 são 70/70).
 - Para testar no celular: aceite uma corrida tocando em "Aceita" na
   bolhinha, termine a viagem, e veja se chega a notificação de conclusão
   automática. Depois confira no histórico se a corrida está como
   concluída e com o valor certo. Se a tela de avaliação da Uber/99 no
   seu celular tiver um texto diferente, manda um print que eu ajusto o
   detector.
+
+## Rodada 5 — Tela dividida, leitura velha repetida e fim do compartilhamento de tela (06/12/2026, à tarde)
+
+### O que o Luciano viu no tablet
+- A bolha aparece, mas não lia as ofertas da Uber na tela dividida (mapa
+  à esquerda, oferta à direita). Ela ficava presa numa leitura velha de
+  inDrive (R$ 10,18) — e ele nem tinha ligado o inDrive.
+- Ele tocava no card para dispensar e o card voltava; a notificação
+  aparecia toda hora e descia a barra de notificações.
+- Ele pediu três coisas: (1) esperar um tempo antes de mandar de novo,
+  mas não muito, porque o card da corrida passa rápido; (2) abandonar a
+  transmissão de tela (compartilhamento/OCR) como leitura automática,
+  porque pesa no tablet de 4 GB; (3) a leitura automática ser só por
+  acessibilidade, lendo em tela dividida e sem repetir leitura velha.
+
+### O que estava causando isso (4 causas, não uma só)
+1. **A pílula de ganhos virava a tarifa.** Na tela dividida, a janela da
+   Uber traz a pílula "R$ 86,88" (ganhos do dia) antes da tarifa de
+   verdade. O leitor pegava o primeiro valor em R$ da tela — R$ 86,88 —
+   e marcava a leitura como incompleta. A assinatura errada ainda
+   bloqueava as próximas ofertas.
+2. **O serviço só lia quando o sistema avisava.** Em tela dividida, a
+   janela em segundo plano nem sempre gera aviso de mudança de conteúdo
+   — sem aviso, não havia leitura nenhuma.
+3. **A leitura velha voltava sozinha.** O caminho de captura, ao não
+   receber frame novo, reprocessava os painéis guardados da última
+   leitura e mostrava de novo como se fosse atual (é de onde vinha o
+   inDrive R$ 10,18). E cada mudança da tela da Uber republicava a
+   mesma oferta: não havia espera entre um aviso e outro, e cada oferta
+   nova criava uma notificação nova em vez de atualizar a que já estava
+   lá.
+4. **O card tapava o valor da oferta.** No tablet em paisagem, o card
+   começava no meio da tela, por cima do valor da oferta da Uber.
+
+### O que foi corrigido
+- **Tarifa certa na tela dividida** (`RideOfferParser.kt`): quando a
+  tarifa escolhida não bate com taxa declarada × trechos, mas outro valor
+  na tela bate quase exato (R$ 25,07 ÷ R$ 2,43 = 10,3 km), o leitor usa
+  o valor certo. A tarifa "Aceitar por R$ X" nunca é trocada. O selo
+  "Adolescente" não vira mais destino, e "1,2x" e "4,94 · 367 corridas"
+  não viram mais endereço. O botão "Tenho interesse" do Radar agora
+  conta como oferta.
+- **Revarredura a cada 2 segundos** (`RideReaderAccessibilityService.kt`):
+  mesmo sem aviso do sistema, o serviço re-escaneia as janelas visíveis
+  a cada 2 s quando há app de corrida na tela e o turno não está pausado.
+  Só extrai texto quando há janela de corrida visível, para não gastar
+  bateria à toa.
+- **Espera entre avisos — anti-repetição** (novo `OfferCooldown.kt`):
+  oferta realmente nova (valor ou km diferentes) aparece na hora; a
+  mesma oferta só volta depois de **2 minutos**; e mesmo sendo oferta
+  diferente, não aparece outro card da mesma plataforma antes de
+  **5 segundos** do anterior (segura o "pisca" do card quando o texto
+  varia entre leituras). Os minutos não definem a oferta — eles variam
+  sozinhos na tela. Isso segue o padrão do "Notification Cooldown" do
+  Android 15/16 e da recomendação para desenvolvedores: avisar só na
+  mudança de conteúdo e atualizar a mesma notificação em vez de criar
+  outra. O toque no card continua dispensando aquela oferta (a dispensa
+  também dura 2 minutos).
+- **Uma notificação por plataforma** (`RideNotificationHelper.kt`): a
+  oferta nova atualiza a notificação da plataforma em vez de criar
+  outra. Quando o card some (toque, sozinho ou fim da viagem), a
+  notificação some junto. Quando a viagem termina (tela de avaliação,
+  resumo ou cancelamento), o card e a notificação da plataforma somem
+  na hora, sem esperar os 25 s.
+- **Card não tapa mais a oferta** (`OverlayHudManager.kt`): no tablet em
+  paisagem, o card novo começa à esquerda, sobre o mapa.
+- **Compartilhamento de tela removido** (Rodada 5): o serviço de captura
+  (`ScreenCaptureService.kt`) foi apagado — junto com a varredura a cada
+  750 ms, o OCR automático e a notificação de "Compartilhamento ativo".
+  A leitura automática agora é **só por acessibilidade**. O que ficou:
+  a leitura de print/foto manual na tela do app (o motorista escolhe a
+  foto e o Leitor lê uma vez só). O botão "Compartilhar Tela ao Vivo
+  (OCR)" sumiu da tela do app. A permissão de captura saiu do manifesto.
+- **Testes novos:** 5 testes com os textos exatos das 4 fotos (Negocia
+  R$ 27,66; Radar R$ 11,08, R$ 25,07 e R$ 41,01; e a janela inteira do
+  tablet com a pílula R$ 86,88) e 6 testes do anti-repetição. **Suíte:
+  70 passaram, 0 falharam, de 70.**
+
+### O que o Luciano precisa conferir no celular (depois do novo APK)
+- Ativar a acessibilidade do Giro Leitor (se a chave estiver cinza no
+  Moto G35: Info do App → 3 pontinhos → Permitir configurações
+  restritas). A bolha e a leitura agora dependem só disso — não precisa
+  mais ligar o compartilhamento de tela, e ele nem aparece mais.
+- Abrir a Uber no tablet em paisagem e esperar uma oferta: o card tem
+  que mostrar o valor certo da oferta (não R$ 86,88) e ficar à esquerda,
+  sem tapar o valor.
+- Quando a oferta mudar, o card muda junto na hora. Quando tocar no
+  card para dispensar, ele some e não volta por 2 minutos. A barra de
+  notificações fica com no máximo uma notificação por aplicativo (Uber,
+  99, inDrive) e ela some junto com o card.
+- Pausar o turno ("Modo Economia") continua parando a leitura de
+  verdade — o serviço não escaneia com o turno pausado.
+
+### O que ainda falta testar no aparelho de verdade
+- **Nunca testado num aparelho real:** o primeiro build do Actions é a
+  prova real das partes com Android (serviço, overlay, notificação) —
+  elas foram revisadas por leitura, mas **não compiladas aqui** (Gradle
+  não funciona neste computador). O parser, o anti-repetição e a
+  exportação **foram** compilados e testados (70/70).
+- Se a Uber mudar o texto ou o layout das telas, o leitor pode parar de
+  ler — nesse caso manda um print que eu ajusto.

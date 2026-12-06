@@ -1,7 +1,6 @@
 package com.example.service
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -20,26 +19,33 @@ import com.example.domain.RideShareFormatter
 import java.util.concurrent.atomic.AtomicInteger
 
 object RideNotificationHelper {
-    const val CHANNEL_CAPTURE = "rotalucro_capture"
     const val CHANNEL_ALERT_LEGACY = "rotalucro_ride_alert"
     const val CHANNEL_ALERT = "ride_alert_v2"
-    const val NOTIFICATION_ID_CAPTURE = 1001
+    /**
+     * Uma notificação viva por plataforma (Rodada 5): a oferta nova
+     * ATUALIZA a notificação da plataforma em vez de criar outra — a barra
+     * não enche de notificação velha. O id é estável por plataforma, então
+     * dá para cancelar quando o card some.
+     */
+    private const val NOTIFICATION_ID_RIDE_BASE = 2000
     private const val GROUP_KEY_RIDES = "giro_leitor_rides"
-    private val notificationSeq = AtomicInteger(2000)
+    private val notificationSeq = AtomicInteger(3000)
+
+    fun rideAlertNotificationId(platform: com.example.domain.RidePlatform): Int =
+        NOTIFICATION_ID_RIDE_BASE + platform.ordinal
+
+    /** O card sumiu (toque, sozinho ou fim da viagem): a notificação some junto. */
+    fun cancelRideAlertNotification(context: Context, platform: com.example.domain.RidePlatform) {
+        try {
+            NotificationManagerCompat.from(context).cancel(rideAlertNotificationId(platform))
+        } catch (_: Exception) {
+        }
+    }
 
     fun createNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             manager.deleteNotificationChannel(CHANNEL_ALERT_LEGACY)
-
-            val captureChannel = NotificationChannel(
-                CHANNEL_CAPTURE,
-                context.getString(R.string.notification_channel_capture_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = context.getString(R.string.notification_channel_capture_desc)
-                setShowBadge(false)
-            }
 
             val alertChannel = NotificationChannel(
                 CHANNEL_ALERT,
@@ -53,7 +59,6 @@ object RideNotificationHelper {
                 setShowBadge(false)
             }
 
-            manager.createNotificationChannel(captureChannel)
             manager.createNotificationChannel(alertChannel)
         }
     }
@@ -66,48 +71,6 @@ object RideNotificationHelper {
             ) == PackageManager.PERMISSION_GRANTED
         }
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
-
-    fun buildCaptureNotification(context: Context): Notification {
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val openPending = PendingIntent.getActivity(
-            context,
-            0,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val stopIntent = Intent(context, ScreenCaptureService::class.java).apply {
-            action = ScreenCaptureService.ACTION_STOP
-        }
-        val stopPending = PendingIntent.getService(
-            context,
-            1,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val scanNowIntent = Intent(context, ScreenCaptureService::class.java).apply {
-            action = ScreenCaptureService.ACTION_SCAN_NOW
-        }
-        val scanNowPending = PendingIntent.getService(
-            context,
-            2,
-            scanNowIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        return NotificationCompat.Builder(context, CHANNEL_CAPTURE)
-            .setSmallIcon(R.drawable.ic_stat_giro)
-            .setContentTitle("Giro Leitor • Compartilhamento ativo")
-            .setContentText("Lendo ofertas de corrida na tela em tempo real.")
-            .setOngoing(true)
-            .setContentIntent(openPending)
-            .addAction(0, "Ler agora", scanNowPending)
-            .addAction(0, "Encerrar", stopPending)
-            .build()
     }
 
     /**
@@ -192,11 +155,9 @@ object RideNotificationHelper {
             if (!granted) return
         }
 
-        val notifId = if (ride.id > 0L) {
-            (2000 + (ride.id % 100000L)).toInt()
-        } else {
-            notificationSeq.incrementAndGet()
-        }
+        // Uma notificação viva por plataforma (Rodada 5): a oferta nova
+        // atualiza a notificação da plataforma em vez de criar outra.
+        val notifId = rideAlertNotificationId(ride.platform)
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP

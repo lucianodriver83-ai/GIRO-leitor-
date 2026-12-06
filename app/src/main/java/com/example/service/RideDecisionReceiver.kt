@@ -32,13 +32,11 @@ class RideDecisionReceiver : BroadcastReceiver() {
                 val latestTargets = app.rideRepository.getCurrentTargets()
                 val readingActive = !latestTargets.isShiftPaused && (
                     app.rideRepository.isAccessibilityRunning.value ||
-                        RideReaderAccessibilityService.isEnabledInSettings(context) ||
-                        app.rideRepository.isScreenShareRunning.value
+                        RideReaderAccessibilityService.isEnabledInSettings(context)
                     )
                 OverlayHudManager.syncFloatingButtonFromState(
                     context = context,
                     isReadingActive = readingActive,
-                    isScreenShareRunning = app.rideRepository.isScreenShareRunning.value,
                     targets = latestTargets,
                     todayAcceptedGross = app.rideRepository.cachedTodayAcceptedGross
                 )

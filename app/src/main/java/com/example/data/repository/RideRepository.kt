@@ -54,9 +54,6 @@ class RideRepository(
     private val _isAccessibilityRunning = MutableStateFlow(false)
     val isAccessibilityRunning: StateFlow<Boolean> = _isAccessibilityRunning.asStateFlow()
 
-    private val _isScreenShareRunning = MutableStateFlow(false)
-    val isScreenShareRunning: StateFlow<Boolean> = _isScreenShareRunning.asStateFlow()
-
     suspend fun getCurrentTargets(): DriverTargets = settingsStore.targetsFlow.first().also {
         cachedTargets = it
     }
@@ -236,10 +233,6 @@ class RideRepository(
 
     fun setAccessibilityRunning(running: Boolean) {
         _isAccessibilityRunning.value = running
-    }
-
-    fun setScreenShareRunning(running: Boolean) {
-        _isScreenShareRunning.value = running
     }
 
     fun setLatestRidePreview(ride: ParsedRide?) {

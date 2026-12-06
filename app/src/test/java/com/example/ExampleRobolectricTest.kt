@@ -164,7 +164,7 @@ class ExampleRobolectricTest {
         val offerA = com.example.domain.RideOfferParser.parse(
             "inDrive\nR$ 24,50\n1,5 km (4 min) até embarque\nAv. Brasil, 100\n7,0 km (15 min)\nRua das Palmeiras, 300\nOfereça",
             targets,
-            com.example.domain.ReadSource.SCREEN_SHARE
+            com.example.domain.ReadSource.ACCESSIBILITY
         )!!
         // Same offer 10s later where OCR misread street number & minute countdown changed
         val offerAFlickered = com.example.domain.RideOfferParser.parse(

@@ -7,6 +7,7 @@ import com.example.domain.RidePlatform
 import com.example.domain.RideShareFormatter
 import com.example.domain.RideVerdict
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -149,7 +150,7 @@ class RideOfferParserTest {
             Alameda Santos, 900 - Cerqueira César
         """.trimIndent()
 
-        val result = RideOfferParser.parse(sample, defaultTargets, ReadSource.SCREEN_SHARE)
+        val result = RideOfferParser.parse(sample, defaultTargets, ReadSource.ACCESSIBILITY)
         assertNotNull(result)
         result!!
         assertEquals(RidePlatform.IFOOD, result.platform)
@@ -198,7 +199,7 @@ class RideOfferParserTest {
             Rua Oscar Freire, 800 - Jardins
         """.trimIndent()
 
-        val result = RideOfferParser.parse(sample, defaultTargets, ReadSource.SCREEN_SHARE)
+        val result = RideOfferParser.parse(sample, defaultTargets, ReadSource.ACCESSIBILITY)
         assertNotNull(result)
         result!!
         assertEquals(22.50, result.totalFare, 0.01)
@@ -208,18 +209,30 @@ class RideOfferParserTest {
 
     @Test
     fun isolatesSplitScreenLeftAndRightAppsWithoutMixingValues() {
-        val blocks = listOf(
-            com.example.service.OcrTextBlockBox("UberX\nR$ 32,00", left = 40, top = 120, right = 420, bottom = 220),
-            com.example.service.OcrTextBlockBox("1,5 km (4 min)\nAv. Paulista, 1000\n8,5 km (16 min)\nRua Vergueiro, 2100", left = 40, top = 250, right = 430, bottom = 360),
-            com.example.service.OcrTextBlockBox("99Pop\nR$ 12,00", left = 620, top = 130, right = 980, bottom = 220),
-            com.example.service.OcrTextBlockBox("2,0 km (6 min)\nAv. Brasil, 400\n8,0 km (24 min)\nRua Augusta, 1500", left = 620, top = 260, right = 990, bottom = 360)
-        )
+        // Rodada 5: o divisor de painéis do OCR foi removido junto com a
+        // captura de tela — em tela dividida, a acessibilidade entrega
+        // cada janela (Uber à esquerda, 99 à direita) como um texto
+        // separado. O parser continua sem misturar os valores de um
+        // painel com os do outro: cada texto vira a sua corrida.
+        val leftPane = """
+            UberX
+            R$ 32,00
+            1,5 km (4 min)
+            Av. Paulista, 1000
+            8,5 km (16 min)
+            Rua Vergueiro, 2100
+        """.trimIndent()
+        val rightPane = """
+            99Pop
+            R$ 12,00
+            2,0 km (6 min)
+            Av. Brasil, 400
+            8,0 km (24 min)
+            Rua Augusta, 1500
+        """.trimIndent()
 
-        val panels = com.example.service.OcrHelper.splitBlocksIntoPanels(blocks, width = 1080, height = 720)
-        assertEquals(2, panels.size)
-
-        val leftRide = RideOfferParser.parse(panels[0], defaultTargets, ReadSource.SCREEN_SHARE)!!
-        val rightRide = RideOfferParser.parse(panels[1], defaultTargets, ReadSource.SCREEN_SHARE)!!
+        val leftRide = RideOfferParser.parse(leftPane, defaultTargets, ReadSource.ACCESSIBILITY)!!
+        val rightRide = RideOfferParser.parse(rightPane, defaultTargets, ReadSource.ACCESSIBILITY)!!
 
         assertEquals(RidePlatform.UBER, leftRide.platform)
         assertEquals(32.00, leftRide.totalFare, 0.01)
@@ -275,7 +288,7 @@ class RideOfferParserTest {
             Rua das Flores, 120 - Centro
         """.trimIndent()
         assertNull(RideOfferParser.parse(activeTripScreen, defaultTargets, ReadSource.ACCESSIBILITY))
-        assertNull(RideOfferParser.parse(activeTripScreen, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNull(RideOfferParser.parse(activeTripScreen, defaultTargets, ReadSource.ACCESSIBILITY))
 
         val navigationScreen = """
             99Motorista
@@ -284,7 +297,7 @@ class RideOfferParserTest {
             + R$ 4,00
         """.trimIndent()
         assertNull(RideOfferParser.parse(navigationScreen, defaultTargets, ReadSource.ACCESSIBILITY))
-        assertNull(RideOfferParser.parse(navigationScreen, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNull(RideOfferParser.parse(navigationScreen, defaultTargets, ReadSource.ACCESSIBILITY))
 
         val idleOnlineScreen = """
             Uber Driver
@@ -295,7 +308,7 @@ class RideOfferParserTest {
             Ficar offline
         """.trimIndent()
         assertNull(RideOfferParser.parse(idleOnlineScreen, defaultTargets, ReadSource.ACCESSIBILITY))
-        assertNull(RideOfferParser.parse(idleOnlineScreen, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNull(RideOfferParser.parse(idleOnlineScreen, defaultTargets, ReadSource.ACCESSIBILITY))
 
         val noOriginDestAddresses = """
             UberX
@@ -305,7 +318,7 @@ class RideOfferParserTest {
             8,0 km (15 min)
         """.trimIndent()
         assertNull(RideOfferParser.parse(noOriginDestAddresses, defaultTargets, ReadSource.ACCESSIBILITY))
-        assertNull(RideOfferParser.parse(noOriginDestAddresses, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNull(RideOfferParser.parse(noOriginDestAddresses, defaultTargets, ReadSource.ACCESSIBILITY))
 
         val onlyOneAddressWithoutOfferButton = """
             99Pop
@@ -315,7 +328,7 @@ class RideOfferParserTest {
             6,5 km (15 min)
         """.trimIndent()
         assertNull(RideOfferParser.parse(onlyOneAddressWithoutOfferButton, defaultTargets, ReadSource.ACCESSIBILITY))
-        assertNull(RideOfferParser.parse(onlyOneAddressWithoutOfferButton, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNull(RideOfferParser.parse(onlyOneAddressWithoutOfferButton, defaultTargets, ReadSource.ACCESSIBILITY))
 
         // Manual paste still works for partial/quick calculations
         assertNotNull(RideOfferParser.parse(onlyOneAddressWithoutOfferButton, defaultTargets, ReadSource.MANUAL_PASTE))
@@ -333,7 +346,7 @@ class RideOfferParserTest {
             9,6 km • 22 min
             Arraste para mover • Toque para fechar
         """.trimIndent()
-        assertNull(RideOfferParser.parse(giroLeitorOverlayOrCard, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNull(RideOfferParser.parse(giroLeitorOverlayOrCard, defaultTargets, ReadSource.ACCESSIBILITY))
         assertNull(RideOfferParser.parse(giroLeitorOverlayOrCard, defaultTargets, ReadSource.ACCESSIBILITY))
 
         val completedTripReceipt = """
@@ -346,7 +359,7 @@ class RideOfferParserTest {
             Rua dos Pinheiros, 450 - Pinheiros
         """.trimIndent()
         assertNull(RideOfferParser.parse(completedTripReceipt, defaultTargets, ReadSource.ACCESSIBILITY))
-        assertNull(RideOfferParser.parse(completedTripReceipt, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNull(RideOfferParser.parse(completedTripReceipt, defaultTargets, ReadSource.ACCESSIBILITY))
     }
 
     @Test
@@ -365,7 +378,7 @@ class RideOfferParserTest {
         """.trimIndent()
 
         val parsedAcc = RideOfferParser.parse(queuedOfferOverTrip, defaultTargets, ReadSource.ACCESSIBILITY)
-        val parsedOcr = RideOfferParser.parse(queuedOfferOverTrip, defaultTargets, ReadSource.SCREEN_SHARE)
+        val parsedOcr = RideOfferParser.parse(queuedOfferOverTrip, defaultTargets, ReadSource.ACCESSIBILITY)
         assertNotNull(parsedAcc)
         assertNotNull(parsedOcr)
         assertEquals(RidePlatform.UBER, parsedAcc!!.platform)
@@ -399,7 +412,7 @@ class RideOfferParserTest {
             6,5 km (15 min)
             Aceitar
         """.trimIndent()
-        assertNotNull(RideOfferParser.parse(compactPhoneOffer, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNotNull(RideOfferParser.parse(compactPhoneOffer, defaultTargets, ReadSource.ACCESSIBILITY))
 
         // Without Aceitar/Recusar/Ofereça, 1 address alone is still rejected automatically
         val withoutActionButton = """
@@ -409,7 +422,7 @@ class RideOfferParserTest {
             Av. Paulista, 1000 - Bela Vista
             6,5 km (15 min)
         """.trimIndent()
-        assertNull(RideOfferParser.parse(withoutActionButton, defaultTargets, ReadSource.SCREEN_SHARE))
+        assertNull(RideOfferParser.parse(withoutActionButton, defaultTargets, ReadSource.ACCESSIBILITY))
     }
 
     @Test
@@ -443,7 +456,7 @@ class RideOfferParserTest {
             Rua Pinheiros, 500
             Aceitar
         """.trimIndent()
-        val parsedOcr = RideOfferParser.parse(ocrDroppedSymbol, defaultTargets, ReadSource.SCREEN_SHARE)
+        val parsedOcr = RideOfferParser.parse(ocrDroppedSymbol, defaultTargets, ReadSource.ACCESSIBILITY)
         assertNotNull(parsedOcr)
         assertEquals(27.50, parsedOcr!!.totalFare, 0.01)
     }
@@ -488,7 +501,7 @@ class RideOfferParserTest {
             Centro
             Aceitar
         """.trimIndent()
-        val parsed99 = RideOfferParser.parse(stacked99Negocia, defaultTargets, ReadSource.SCREEN_SHARE)
+        val parsed99 = RideOfferParser.parse(stacked99Negocia, defaultTargets, ReadSource.ACCESSIBILITY)
         assertNotNull(parsed99)
         parsed99!!
         assertEquals(RidePlatform.NINE_NINE, parsed99.platform)
@@ -509,7 +522,7 @@ class RideOfferParserTest {
             Rua Augusta, 400 - Consolação
             Aceitar
         """.trimIndent()
-        val parsedUber = RideOfferParser.parse(twoLineWalletHeader, defaultTargets, ReadSource.SCREEN_SHARE)
+        val parsedUber = RideOfferParser.parse(twoLineWalletHeader, defaultTargets, ReadSource.ACCESSIBILITY)
         assertNotNull(parsedUber)
         assertEquals(21.90, parsedUber!!.totalFare, 0.01)
 
@@ -630,7 +643,7 @@ class RideOfferParserTest {
             R$ 26,00  R$ 28,00  R$ 30,00
             Aceitar por R$ 23,50
         """.trimIndent()
-        val parsedChips = RideOfferParser.parse(chipBarInDrive, defaultTargets, ReadSource.SCREEN_SHARE)
+        val parsedChips = RideOfferParser.parse(chipBarInDrive, defaultTargets, ReadSource.ACCESSIBILITY)
         assertNotNull(parsedChips)
         parsedChips!!
         assertEquals(false, parsedChips.isFareUncertain)
@@ -1337,5 +1350,235 @@ class RideOfferParserTest {
         assertEquals(0.0, parsed.rsPerKm, 0.001)
         assertEquals(0.0, parsed.rsPerHour, 0.001)
         assertEquals(RideVerdict.ATENCAO, parsed.verdict)
+    }
+
+    // Rodada 5 (06/12/2026): o Leitor não lia em tela dividida no tablet
+    // do Luciano (Tab A9). A bolha ficava presa numa leitura velha de
+    // inDrive enquanto ofertas da Uber apareciam no painel da direita.
+    // Fotos reais do tablet dele, em paisagem: mapa à esquerda, card da
+    // oferta à direita.
+
+    @Test
+    fun parsesUberNegociaOfferWithCounterOfferChips() {
+        // Foto 1: card "Negocia · Dinheiro" R$ 27,66 com botões de
+        // contraproposta (R$ 29,04 / R$ 29,87 / R$ 30,43). A tarifa é
+        // R$ 27,66 — os chips NÃO somam nem substituem a tarifa.
+        val sample = """
+            Não afeta a TA
+            Negocia · Dinheiro
+            R$ 27,66
+            1,2x
+            R$ 2,39/km
+            4,94 · 367 corridas · Perfil Premium
+            6 min (1,6 km)
+            Rua Ribeira de Iguape, 1, Vila das Nacoes
+            28 min (10 km)
+            Rua Cosme dos Santos, 200, Jardim Sao Martinho
+            Aceitar por R$ 27,66
+            R$ 29,04
+            R$ 29,87
+            R$ 30,43
+        """.trimIndent()
+
+        val result = RideOfferParser.parse(
+            sample, defaultTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(result)
+        result!!
+        assertEquals(RidePlatform.UBER, result.platform)
+        assertEquals(27.66, result.totalFare, 0.01)
+        assertEquals(0.0, result.bonusBrl, 0.01)
+        assertEquals(1.6, result.pickupKm, 0.01)
+        assertEquals(10.0, result.tripKm, 0.01)
+        assertEquals(11.6, result.totalKm, 0.01)
+        assertEquals(6, result.pickupMinutes)
+        assertEquals(28, result.tripMinutes)
+        assertEquals(34, result.totalMinutes)
+        assertEquals(2.38, result.rsPerKm, 0.02)
+        assertEquals(48.82, result.rsPerHour, 0.05)
+        assertFalse(result.hasIncompleteData)
+        assertEquals(RideVerdict.BOA, result.verdict)
+        assertEquals("Rua Ribeira de Iguape, 1, Vila das Nacoes", result.originAddress)
+        assertEquals("Rua Cosme dos Santos, 200, Jardim Sao Martinho", result.destinationAddress)
+    }
+
+    @Test
+    fun parsesUberRadarOffer1108TenhoInteresse() {
+        // Foto 2 (card da direita): UberX Radar R$ 11,08, botão
+        // "Tenho interesse" (não "Aceitar"). O "+R$ 5,00 incluído" já
+        // está dentro dos R$ 11,08 — não soma.
+        val sample = """
+            UberX
+            R$ 11,08
+            12 min · 3.2 km · Est. de R$3,46/km
+            +R$ 5,00 incluído
+            8 min · 2.5 km
+            Rua Vitor Barbosa Guisar, Vila Áurea, Cidade Kemel, Poá
+            4,90 (39)
+            4 minutos · 0.7 km
+            R. Maria do Rosario, 76, Jardim Ivonete, São Paulo
+            Tenho interesse
+        """.trimIndent()
+
+        val result = RideOfferParser.parse(
+            sample, defaultTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(result)
+        result!!
+        assertEquals(RidePlatform.UBER, result.platform)
+        assertEquals(11.08, result.totalFare, 0.01)
+        assertEquals(0.0, result.bonusBrl, 0.01)
+        assertEquals(2.5, result.pickupKm, 0.01)
+        assertEquals(0.7, result.tripKm, 0.01)
+        assertEquals(3.2, result.totalKm, 0.01)
+        assertEquals(8, result.pickupMinutes)
+        assertEquals(4, result.tripMinutes)
+        assertEquals(12, result.totalMinutes)
+        assertEquals(3.46, result.rsPerKm, 0.02)
+        assertEquals(55.40, result.rsPerHour, 0.05)
+        assertFalse(result.hasIncompleteData)
+        assertEquals(RideVerdict.BOA, result.verdict)
+        assertEquals(4.90, result.passengerRating ?: 0.0, 0.01)
+        assertEquals("Rua Vitor Barbosa Guisar, Vila Áurea, Cidade Kemel, Poá", result.originAddress)
+        assertEquals("R. Maria do Rosario, 76, Jardim Ivonete, São Paulo", result.destinationAddress)
+    }
+
+    @Test
+    fun parsesUberRadarOffer2507() {
+        // Foto 5 (card da direita): Radar R$ 25,07, "Est. de R$2,43/km",
+        // "+R$ 6,50 incluído" e "+R$ 2,28 incluída para retirada
+        // prioritária" — os dois "incluído" já estão nos R$ 25,07.
+        val sample = """
+            Radar de Viagens
+            R$ 25,07
+            10.3 km · Est. de R$2,43/km
+            +R$ 6,50 incluído
+            +R$ 2,28 incluída para retirada prioritária
+            12 min · 3.9 km
+            Rua Maria dos Anjos Aguiar Gonçalves, Ferraz de Vasconcelos, Ferraz de Vasconcelos
+            4,93 (60)
+            Verificado
+            19 minutos · 6.4 km
+            R. Jaborandi, 15, Jardim Debora, Poá
+            Tenho interesse
+        """.trimIndent()
+
+        val result = RideOfferParser.parse(
+            sample, defaultTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(result)
+        result!!
+        assertEquals(RidePlatform.UBER, result.platform)
+        assertEquals(25.07, result.totalFare, 0.01)
+        assertEquals(0.0, result.bonusBrl, 0.01)
+        assertEquals(3.9, result.pickupKm, 0.01)
+        assertEquals(6.4, result.tripKm, 0.01)
+        assertEquals(10.3, result.totalKm, 0.01)
+        assertEquals(12, result.pickupMinutes)
+        assertEquals(19, result.tripMinutes)
+        assertEquals(31, result.totalMinutes)
+        assertEquals(2.43, result.rsPerKm, 0.02)
+        assertEquals(48.52, result.rsPerHour, 0.05)
+        assertFalse(result.hasIncompleteData)
+        assertEquals(RideVerdict.BOA, result.verdict)
+        assertEquals(4.93, result.passengerRating ?: 0.0, 0.01)
+        assertEquals("Rua Maria dos Anjos Aguiar Gonçalves, Ferraz de Vasconcelos, Ferraz de Vasconcelos", result.originAddress)
+        assertEquals("R. Jaborandi, 15, Jardim Debora, Poá", result.destinationAddress)
+    }
+
+    @Test
+    fun parsesUberRadarOffer4101WithAdolescenteBadge() {
+        // Foto 6 (card da direita): UberX Radar R$ 41,01, selo
+        // "Adolescente" junto da nota do passageiro. O selo NÃO é o
+        // destino — o destino é o Shopping Metrô Itaquera.
+        val sample = """
+            UberX
+            R$ 41,01
+            58 min · 20.3 km · Est. de R$2,02/km
+            +R$ 6,00 incluído
+            14 min · 4.5 km
+            Rua Visconde de Guedes Teixeira, Itaim Paulista, São Paulo
+            5,00 (23)
+            Adolescente
+            44 minutos · 15.8 km
+            Shopping Metrô Itaquera, Mall Parking, Itaquera
+            Tenho interesse
+        """.trimIndent()
+
+        val result = RideOfferParser.parse(
+            sample, defaultTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(result)
+        result!!
+        assertEquals(RidePlatform.UBER, result.platform)
+        assertEquals(41.01, result.totalFare, 0.01)
+        assertEquals(0.0, result.bonusBrl, 0.01)
+        assertEquals(4.5, result.pickupKm, 0.01)
+        assertEquals(15.8, result.tripKm, 0.01)
+        assertEquals(20.3, result.totalKm, 0.01)
+        assertEquals(14, result.pickupMinutes)
+        assertEquals(44, result.tripMinutes)
+        assertEquals(58, result.totalMinutes)
+        assertEquals(2.02, result.rsPerKm, 0.02)
+        assertEquals(42.43, result.rsPerHour, 0.05)
+        assertFalse(result.hasIncompleteData)
+        assertEquals(RideVerdict.ATENCAO, result.verdict)
+        assertEquals(5.00, result.passengerRating ?: 0.0, 0.01)
+        assertEquals("Rua Visconde de Guedes Teixeira, Itaim Paulista, São Paulo", result.originAddress)
+        assertEquals("Shopping Metrô Itaquera, Mall Parking, Itaquera", result.destinationAddress)
+    }
+
+    @Test
+    fun tabletTwoPaneWindowDoesNotUseEarningsPillAsFare() {
+        // Foto 5, janela INTEIRA do tablet: painel do mapa à esquerda
+        // (pílula de ganhos "R$ 86,88" e "cobertura de até R$ 4000") +
+        // card do Radar à direita. A tarifa tem que ser R$ 25,07 — a
+        // pílula de ganhos e o valor do plano de proteção não são tarifa.
+        // Antes da correção, o leitor pegava R$ 86,88 (primeiro valor em
+        // R$ da tela) e marcava a leitura como incompleta, e a assinatura
+        // errada "UBER|86.88|10.3" ainda bloqueava as próximas ofertas.
+        val sample = """
+            R$86,88
+            Felipe e Jéssica
+            CHACARA QUINZE DE NOVEMBRO
+            POA
+            Pendências (1)
+            Seu plano de proteção: cobertura de até R$4000 para furto, roubo ou transferências sob coação, com a cobra...
+            Agora
+            Buscando somente corridas Negocia
+            Radar de Viagens
+            R$ 25,07
+            10.3 km · Est. de R$2,43/km
+            +R$ 6,50 incluído
+            +R$ 2,28 incluída para retirada prioritária
+            12 min · 3.9 km
+            Rua Maria dos Anjos Aguiar Gonçalves, Ferraz de Vasconcelos, Ferraz de Vasconcelos
+            4,93 (60)
+            Verificado
+            19 minutos · 6.4 km
+            R. Jaborandi, 15, Jardim Debora, Poá
+            Tenho interesse
+        """.trimIndent()
+
+        val result = RideOfferParser.parse(
+            sample, defaultTargets, ReadSource.ACCESSIBILITY, "com.ubercab.driver"
+        )
+        assertNotNull(result)
+        result!!
+        assertEquals(RidePlatform.UBER, result.platform)
+        assertEquals(25.07, result.totalFare, 0.01)
+        assertEquals(0.0, result.bonusBrl, 0.01)
+        assertEquals(3.9, result.pickupKm, 0.01)
+        assertEquals(6.4, result.tripKm, 0.01)
+        assertEquals(10.3, result.totalKm, 0.01)
+        assertEquals(12, result.pickupMinutes)
+        assertEquals(19, result.tripMinutes)
+        assertEquals(31, result.totalMinutes)
+        assertEquals(2.43, result.rsPerKm, 0.02)
+        assertEquals(48.52, result.rsPerHour, 0.05)
+        assertFalse(result.hasIncompleteData)
+        assertEquals(RideVerdict.BOA, result.verdict)
+        assertEquals("Rua Maria dos Anjos Aguiar Gonçalves, Ferraz de Vasconcelos, Ferraz de Vasconcelos", result.originAddress)
+        assertEquals("R. Jaborandi, 15, Jardim Debora, Poá", result.destinationAddress)
     }
 }
