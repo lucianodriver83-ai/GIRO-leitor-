@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "cidade": "São Paulo",
+  "geradoEm": "2026-12-19T00:10:00-03:00",
+  "validoPara": "2026-12-19",
+  "fonteResumo": "Busca pública Cronos 19/12/2026; Ticketmaster BR retornou 0 eventos SP no período, então conferência por agendas públicas. Horário só quando a fonte confirma; sem horário = null, app mostra 'horário não confirmado'.",
+  "eventos": [
+    {
+      "nome": "Lionel Richie — Say Hello to the Hits",
+      "data": "2026-12-19",
+      "portoes": "16:00",
+      "inicio": null,
+      "fim": null,
+      "local": "Nubank Parque (antigo Allianz Parque)",
+      "bairro": "Água Branca/Perdizes",
+      "endereco": "Av. Francisco Matarazzo, 1705",
+      "porte": "estádio",
+      "posicionamento": "Entrada a partir das 16h na Água Branca/Perdizes; saída sem horário confirmado na fonte — não inventar, ficar atento ao fim.",
+      "fonte": "https://portaltrend.com.br/festivais/lionel-richie-sao-paulo/"
+    },
+    {
+      "nome": "Luan Santana",
+      "data": "2026-12-19",
+      "portoes": null,
+      "inicio": null,
+      "fim": null,
+      "local": "Mercado Livre Arena Pacaembu",
+      "bairro": "Pacaembu",
+      "endereco": null,
+      "porte": "arena",
+      "posicionamento": "Pacaembu no fim da tarde/noite; horário não confirmado na fonte consultada.",
+      "fonte": "https://guiadameiaentrada.com.br/shows-com-meia-entrada-em-sao-paulo/"
+    },
+    {
+      "nome": "Jota Quest — Segue o Baile",
+      "data": "2026-12-19",
+      "portoes": null,
+      "inicio": null,
+      "fim": null,
+      "local": "Suhai Music Hall",
+      "bairro": "Santo Amaro",
+      "endereco": null,
+      "porte": "casa grande",
+      "posicionamento": "Santo Amaro; horário não confirmado na fonte consultada.",
+      "fonte": "https://guiadameiaentrada.com.br/shows-com-meia-entrada-em-sao-paulo/"
+    },
+    {
+      "nome": "Chico Chico",
+      "data": "2026-12-19",
+      "portoes": null,
+      "inicio": null,
+      "fim": null,
+      "local": "Audio",
+      "bairro": "Barra Funda",
+      "endereco": null,
+      "porte": "casa média",
+      "posicionamento": "Barra Funda, perto do Nubank Parque; horário não confirmado.",
+      "fonte": "https://guiadameiaentrada.com.br/shows-com-meia-entrada-em-sao-paulo/"
+    },
+    {
+      "nome": "Frejat e Paralamas do Sucesso",
+      "data": "2026-12-19",
+      "portoes": null,
+      "inicio": null,
+      "fim": null,
+      "local": "Juventus Live Hall",
+      "bairro": "Mooca",
+      "endereco": null,
+      "porte": "casa média",
+      "posicionamento": "Mooca; horário não confirmado na fonte consultada.",
+      "fonte": "https://guiadameiaentrada.com.br/shows-com-meia-entrada-em-sao-paulo/"
+    },
+    {
+      "nome": "Xand Avião e Mari Fernandez",
+      "data": "2026-12-19",
+      "portoes": null,
+      "inicio": null,
+      "fim": null,
+      "local": "CTN",
+      "bairro": "Limão",
+      "endereco": null,
+      "porte": "casa grande",
+      "posicionamento": "Limão/Zona Norte; horário não confirmado na fonte consultada.",
+      "fonte": "https://guiadameiaentrada.com.br/shows-com-meia-entrada-em-sao-paulo/"
+    }
+  ]
+}
