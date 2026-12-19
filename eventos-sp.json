@@ -6,13 +6,13 @@
       "data": "2026-12-19",
       "endereco": "Av. Francisco Matarazzo, 1705",
       "fim": null,
-      "fonte": "https://portaltrend.com.br/festivais/lionel-richie-sao-paulo/",
-      "inicio": null,
+      "fonte": "https://www.ianoticias.jor.br/2026/12/lionel-richie-shows-sao-paulo-19-20-dezembro.html",
+      "inicio": "21:00",
       "local": "Nubank Parque (antigo Allianz Parque)",
       "nome": "Lionel Richie — Say Hello to the Hits",
       "porte": "estádio",
       "portoes": "16:00",
-      "posicionamento": "Portões às 16h na Água Branca/Perdizes; início e saída sem horário confirmado na fonte — não inventar, ficar atento ao fim."
+      "posicionamento": "Portões 16h, Gilsons 19h45, Lionel Richie 21h na Água Branca/Perdizes. Saída NÃO confirmada; estimativa ~23h (base: início 21h + duração típica, guia de motoristas rotula estimada) — posicionar perto das 23h sem tratar como certo."
     },
     {
       "bairro": "Pacaembu",
@@ -25,7 +25,7 @@
       "nome": "Luan Santana — Registro Histórico",
       "porte": "arena",
       "portoes": "16:00",
-      "posicionamento": "Portões às 16h no Pacaembu; fontes divergem no início (transmissão ao vivo anunciada 20h30/20h45) e a saída não tem horário confirmado."
+      "posicionamento": "Portões 16h no Pacaembu; transmissão SBT anunciada 20h30/20h45 (diverge), início no palco sem confirmação primária. CET monitora entorno 15h–24h (operação, não é fim do show). Saída NÃO confirmada; estimativa ~22h30 (base: duração da turnê, guia rotula estimada)."
     },
     {
       "bairro": "Jurubatuba/Santo Amaro",
@@ -38,7 +38,7 @@
       "nome": "Jota Quest — Segue o Baile",
       "porte": "casa grande",
       "portoes": "19:00",
-      "posicionamento": "Portões 19h, show 21h em Santo Amaro; saída sem horário confirmado."
+      "posicionamento": "Portões 19h, show 21h em Santo Amaro. Saída NÃO confirmada; estimativa de dispersão ~0h (base: DJ pós-show citado às 23h em guia de motoristas) — não tratar como certo."
     },
     {
       "bairro": "Barra Funda",
@@ -51,20 +51,20 @@
       "nome": "Chico Chico — Let It Burn / Deixa Arder",
       "porte": "casa média",
       "portoes": "20:00",
-      "posicionamento": "Casa abre às 20h na Barra Funda, perto do Nubank Parque; início e saída sem horário confirmado."
+      "posicionamento": "Casa abre 20h na Barra Funda, perto do Nubank Parque; início sem confirmação primária. Saída NÃO confirmada; estimativa ~23h (base: virada da casa citada em guia de motoristas)."
     },
     {
       "bairro": "Mooca",
       "data": "2026-12-19",
-      "endereco": null,
+      "endereco": "Rua Juventus, 690",
       "fim": null,
       "fonte": "https://www.bandsintown.com/v/10633541-juventus-live-hall",
-      "inicio": "18:00",
+      "inicio": null,
       "local": "Juventus Live Hall",
       "nome": "Frejat e Paralamas do Sucesso",
       "porte": "casa média",
-      "portoes": null,
-      "posicionamento": "Mooca, horário listado às 18h; saída sem horário confirmado."
+      "portoes": "18:00",
+      "posicionamento": "Mooca: listagem às 18h; guia aponta abertura 18h/show 19h sem confirmação primária localizada. Saída NÃO confirmada; estimativa ~0h (base: três atrações na noite, guia rotula estimada)."
     },
     {
       "bairro": "Limão",
@@ -77,11 +77,11 @@
       "nome": "Xand Avião e Mari Fernandez — Última do Ano",
       "porte": "casa grande",
       "portoes": "20:00",
-      "posicionamento": "Casa abre às 20h no Limão/Zona Norte; início e saída sem horário confirmado."
+      "posicionamento": "Casa abre 20h no Limão/Zona Norte; horários de palco sem confirmação primária localizada. Saída NÃO confirmada e tende à madrugada (guia cita último show às 2h e dispersão estimada ~4h) — não esperar como saída da noite."
     }
   ],
-  "fonteResumo": "Busca pública Cronos 19/12/2026 às 11h; agendas públicas e Ticketmaster conferidos. Horário só quando a fonte confirma; sem horário confirmado = null, app mostra 'horário não confirmado'. Horário de saída/fim não confirmado em nenhum evento de hoje.",
-  "geradoEm": "2026-12-19T11:00:00-03:00",
+  "fonteResumo": "Segunda busca 19/12/2026 às 17h20: fontes públicas/oficiais reconferidas (CET Pacaembu 15h–24h; Lionel início 21h com Gilsons 19h45). Nenhum horário de saída/fim confirmado em fonte primária hoje; fim=null em todos e estimativas de saída vão rotuladas no posicionamento, com a base, sem inventar confirmação.",
+  "geradoEm": "2026-12-19T17:20:00-03:00",
   "schema": 1,
   "validoPara": "2026-12-19"
 }
