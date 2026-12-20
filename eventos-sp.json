@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-20T11:00:00-03:00",
+  "atualizadoEm": "2026-12-20T11:27:00-03:00",
   "cidade": "São Paulo",
   "eventos": [
     {
@@ -9,11 +9,14 @@
       "fim": null,
       "fonte": "https://sopacultural.com/luan-santana-domingo-pacaembu-sem-transmissao/",
       "inicio": null,
+      "lat": -23.5475,
       "local": "Mercado Livre Arena Pacaembu",
+      "lon": -46.6655,
       "nome": "Luan Santana — Registro Histórico (2ª noite)",
       "porte": "arena",
       "portoes": "15:00",
       "posicionamento": "Portões divergem: guia oficial 15h/show 19h30; vídeo oficial 15h30/19h — início não fechado, por isso null. Saída NÃO confirmada; estimativa ~22h (base: início ~19h-19h30 + duração típica de show de estádio) — não tratar como certo. Entrada forte a partir das 15h.",
+      "saidaEstimada": "22:00",
       "tipo": "show"
     },
     {
@@ -23,11 +26,14 @@
       "fim": null,
       "fonte": "https://www.eventim.com.br/artist/lionel-richie/lionel-richie-4301118/?affiliate=C2Q",
       "inicio": "20:00",
+      "lat": -23.5345,
       "local": "Sala São Paulo",
+      "lon": -46.6395,
       "nome": "Lionel Richie — Sala São Paulo",
       "porte": "casa grande",
       "portoes": "18:00",
       "posicionamento": "Portões 18h, show 20h nos Campos Elíseos. Saída NÃO confirmada; estimativa ~22h (base: início 20h + duração típica).",
+      "saidaEstimada": "22:00",
       "tipo": "show"
     },
     {
@@ -37,11 +43,14 @@
       "fim": null,
       "fonte": "https://www.musicontheroad.com.br/2026/12/carol-biazin-odeio-muito-a-despedida-show-esgotado-sao-paulo.html",
       "inicio": "20:00",
+      "lat": -23.5305,
       "local": "Espaço Unimed",
+      "lon": -46.665,
       "nome": "Carol Biazin — Odeio Muito a Despedida",
       "porte": "casa grande",
       "portoes": "18:00",
       "posicionamento": "Casa abre 18h, show 20h, ingressos esgotados na Barra Funda. Saída NÃO confirmada; estimativa ~22h (base: início 20h + duração típica).",
+      "saidaEstimada": "22:00",
       "tipo": "show"
     },
     {
@@ -51,11 +60,14 @@
       "fim": null,
       "fonte": "https://onreplay.com.br/suho-do-exo-anuncia-primeiro-show-no-brasil-em-dezembro/",
       "inicio": "20:00",
+      "lat": -23.5585,
       "local": "Komplexo Tempo",
+      "lon": -46.5925,
       "nome": "SUHO — 2026 K-Pop Chronicle Live Fan-Con",
       "porte": "casa grande",
       "portoes": "18:30",
       "posicionamento": "Casa abre 18h30, show 20h na Mooca. Saída NÃO confirmada; estimativa ~22h (base: início 20h + duração típica de fan-con).",
+      "saidaEstimada": "22:00",
       "tipo": "show"
     },
     {
@@ -65,11 +77,14 @@
       "fim": null,
       "fonte": "https://livehoje.com.br/noticias/victor-e-leo-suhai-music-hall-20-dezembro-2026-ultimo-show-turne-essencia-horario",
       "inicio": "20:00",
+      "lat": -23.706,
       "local": "Suhai Music Hall",
+      "lon": -46.737,
       "nome": "Victor & Leo — Turnê Essência (último show)",
       "porte": "casa grande",
       "portoes": "18:00",
       "posicionamento": "Casa abre 18h, show 20h em Santo Amaro. Saída NÃO confirmada; estimativa ~22h30 (base: início 20h + duração típica).",
+      "saidaEstimada": "22:30",
       "tipo": "show"
     },
     {
@@ -79,11 +94,14 @@
       "fim": null,
       "fonte": "https://www.trambicast.com.br/2026/12/leo-foguete-festa-do-branco-villa-country-2026.html",
       "inicio": "22:00",
+      "lat": -23.529,
       "local": "Villa Country",
+      "lon": -46.6705,
       "nome": "Léo Foguete — Festa do Branco",
       "porte": "casa grande",
-      "portoes": "20:00",
-      "posicionamento": "Casa abre 20h, show 22h na Água Branca, várias atrações. Saída NÃO confirmada e tende à madrugada — não esperar como saída da noite.",
+      "portoes": "19:00",
+      "posicionamento": "Casa abre 19h, Amigos do Villa 20h, Léo Foguete 22h, after depois na Água Branca. Saída é madrugada, NÃO 22h — não esperar como saída da noite.",
+      "saidaEstimada": "madrugada",
       "tipo": "show"
     },
     {
@@ -93,7 +111,9 @@
       "fim": "23:00",
       "fonte": "https://www.passeios.org/eventos/natal-do-ibirapuera-2026-programacao-18-a-25-de-dezembro/",
       "inicio": "17:30",
+      "lat": -23.587,
       "local": "Parque Ibirapuera (portões 9 e 10)",
+      "lon": -46.659,
       "nome": "Natal do Parque Ibirapuera",
       "porte": "parque",
       "portoes": null,
@@ -106,17 +126,20 @@
       "endereco": "Av. Dr. Chucri Zaidan, 155",
       "fim": null,
       "fonte": "https://varandaestaiada.com.br/shows/feijoada-de-jorge-3-edicao-by-frimesa-sao-paulo-dezembro-2026",
-      "inicio": "14:00",
+      "inicio": "13:00",
+      "lat": -23.6155,
       "local": "Varanda Estaiada",
+      "lon": -46.6975,
       "nome": "Feijoada de Jorge — 3ª edição",
       "porte": "casa média",
       "portoes": null,
-      "posicionamento": "Começa 14h na Vila Cordeiro, perto de Moema/Vila Olímpia. Saída NÃO confirmada.",
+      "posicionamento": "Começa 13h na Vila Cordeiro, perto de Moema/Vila Olímpia. Saída NÃO confirmada.",
+      "saidaEstimada": "sem hora confirmada",
       "tipo": "evento grande"
     }
   ],
-  "fonteResumo": "Busca 20/12/2026 às 11h: shows e Natal verificados em fontes públicas. Horários de saída/fim não confirmados vão fim=null; estimativa só rotulada no posicionamento. Sem greve/paralisação de transporte localizada nas buscas de hoje.",
-  "geradoEm": "2026-12-20T11:00:00-03:00",
+  "fonteResumo": "Verificação completa 20/12/2026 11h27, evento por evento: Lionel Richie hoje na Sala São Paulo (ontem foi Nubank Parque); correções Feijoada de Jorge 13h (não 14h) e Villa Country abre 19h com Léo às 22h e saída de madrugada. Nenhuma saída de show com hora oficial confirmada: saidaEstimada é estimativa rotulada. Sem greve; Metrô Linha 3 normal (fechamento de domingo cancelado).",
+  "geradoEm": "2026-12-20T11:27:00-03:00",
   "schema": 1,
   "validoPara": "2026-12-20"
 }
