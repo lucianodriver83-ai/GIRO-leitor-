@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-20T14:56:00-03:00",
+  "atualizadoEm": "2026-12-20T18:00:00-03:00",
   "cidade": "São Paulo",
   "eventos": [
     {
@@ -188,8 +188,8 @@
       "tipo": "evento grande"
     }
   ],
-  "fonteResumo": "Radar 20/12/2026 14h56: novos verificados FMS Fight Night no Mercadão 18h (entrada gratuita, Portão 12), Villa de Natal no Jockey 17h-23h e Natal Iluminado na Paulista (trecho Bela Cintra-Haddock Lobo fechado p/ Réveillon). Correções: Villa Country abre 20h (não 19h); Feijoada de Jorge casa 13h/início 14h, saída estimativa ~20h rotulada. Maior concentração: Pacaembu+Barra Funda/Água Branca e Centro/Paulista; saídas de show ~22h são estimativas, nenhuma oficial. Sem greve: manutenção programada linhas 8/9 e 11 (11 até 22h), Linha 3 normal.",
-  "geradoEm": "2026-12-20T14:56:00-03:00",
+  "fonteResumo": "Radar 20/12/2026 18h (rechecagem): sem greve e sem cancelamento novo encontrado. Luan Santana no Pacaembu segue com início divergente nas divulgações oficiais (19h no vídeo / 19h30 no guia), por isso inicio null; saída NÃO confirmada, estimativa ~22h rotulada. Shows das 20h mantidos: Lionel Richie (Sala São Paulo), Carol Biazin (Espaço Unimed), SUHO (Komplexo Tempo), Victor & Leo (Suhai); Villa Country abre 20h, Léo Foguete 22h, saída madrugada. Natal Ibirapuera e Villa de Natal até 23h. Transporte: sem greve; manutenção programada nas linhas 5, 8, 10 e 11 (11-Coral até 22h); Linha 3-Vermelha com operação normal (testes CBTC cancelados). Maior concentração à noite: Pacaembu+Barra Funda/Água Branca e Centro/Paulista; saídas ~22h são estimativas, nenhuma oficial.",
+  "geradoEm": "2026-12-20T18:00:00-03:00",
   "schema": 1,
   "validoPara": "2026-12-20"
 }
