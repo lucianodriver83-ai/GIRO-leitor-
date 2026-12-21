@@ -1,5 +1,46 @@
 {
- "atualizadoEm": "2026-12-21T07:00:00-03:00",
+ "aeroportos": [
+  {
+   "atualizadoEm": "2026-12-21T11:00:51-03:00",
+   "codigo": "GRU",
+   "desembarques120": 24,
+   "desembarques60": 8,
+   "endereco": "Aeroporto Internacional de São Paulo, Guarulhos",
+   "fonte": "https://www.flightaware.com/live/airport/SBGR",
+   "fonteNome": "FlightAware, desembarques previstos",
+   "lat": -23.436,
+   "lon": -46.473,
+   "nome": "Aeroporto de Guarulhos",
+   "proximoDesembarque": "11:20"
+  },
+  {
+   "atualizadoEm": "2026-12-21T11:00:51-03:00",
+   "codigo": "CGH",
+   "desembarques120": 29,
+   "desembarques60": 13,
+   "endereco": "Av. Washington Luís, Congonhas",
+   "fonte": "https://www.flightaware.com/live/airport/SBSP",
+   "fonteNome": "FlightAware, desembarques previstos",
+   "lat": -23.626,
+   "lon": -46.655,
+   "nome": "Aeroporto de Congonhas",
+   "proximoDesembarque": "11:10"
+  }
+ ],
+ "alertas": [
+  {
+   "atualizadoEm": "2026-12-21T11:00:00-03:00",
+   "confirmado": true,
+   "fim": "2026-12-21T23:59:00-03:00",
+   "fonte": "https://avisos.inmet.gov.br/",
+   "inicio": "2026-12-21T08:57:00-03:00",
+   "resumo": "INMET: chuva 20-30 mm/h ou até 50 mm no dia, vento 40-60 km/h e chance de granizo",
+   "severidade": "amarelo",
+   "tipo": "chuva",
+   "titulo": "Tempestade hoje em São Paulo"
+  }
+ ],
+ "atualizadoEm": "2026-12-21T11:00:00-03:00",
  "cidade": "São Paulo",
  "eventos": [
   {
@@ -204,100 +245,59 @@
    "tipo": "show"
   }
  ],
- "fonteResumo": "Radar 21/12/2026 7h (segunda, semana do Natal): sem greve/paralisação de transporte em São Paulo encontrada nas fontes verificadas e sem feira/congresso grande confirmado hoje (Expo Center Norte: dezembro só ExpoCatadores 16-18/12, já encerrada). Sem show de estádio/arena hoje; o dia é Natal + teatros. Tarde: Natal Iluminado no Centro (Palco São Bento 12h/18h, Praça da Sé 13h-18h, cortejo 18h) e MASP 18h; Theatro Municipal gratuito 14h (Natal de Luz) e 19h (Natal da Paz), saídas estimadas ~15h30/~20h30, nenhuma oficial; Quebra-Nozes no Teatro Santander (Itaim) 16h e 20h, duração divulgada 150 min, saídas estimadas calculadas ~18h30 e ~22h30. Noite: Mundo Torajo (Juventus, Mooca) 19h30, saída estimada ~21h; NBB Paulistano x Minas (Pinheiros) 19h30, saída estimada ~21h30; Rodrigo Teaser (Teatro Bradesco, Perdizes) 21h, saída estimada ~23h. Saídas com hora confirmada: Natal Radical (Modelódromo) até 22h, Natal do Ibirapuera e Villa de Natal (Jockey) até 23h — dispersão maior perto das 23h em Ibirapuera/Cidade Jardim. Região com mais concentração de eventos hoje: Centro/Paulista no fim da tarde e eixo Ibirapuera-Itaim-Pinheiros à noite. Rodízio suspenso de 21/12 a 08/01. Sem promessa de ganho.",
- "geradoEm": "2026-12-21T07:00:00-03:00",
- "schema": 1,
- "schemaPublico297": "publicoEstimado (numero) + publicoFonte (URL da fonte verificada da capacidade/publico). Sem publicoFonte o app ignora o numero e mostra 'publico sem base' neutro. Nunca inventar.",
- "validoPara": "2026-12-21",
- "aeroportos": [
-  {
-   "codigo": "GRU",
-   "nome": "Aeroporto de Guarulhos",
-   "lat": -23.436,
-   "lon": -46.473,
-   "endereco": "Aeroporto Internacional de São Paulo, Guarulhos",
-   "desembarques60": 7,
-   "desembarques120": 17,
-   "proximoDesembarque": "10:37",
-   "atualizadoEm": "2026-12-21T10:12:35-03:00",
-   "fonte": "https://www.flightaware.com/live/airport/SBGR",
-   "fonteNome": "FlightAware, desembarques previstos"
-  },
-  {
-   "codigo": "CGH",
-   "nome": "Aeroporto de Congonhas",
-   "lat": -23.626,
-   "lon": -46.655,
-   "endereco": "Av. Washington Luís, Congonhas",
-   "desembarques60": 17,
-   "desembarques120": 29,
-   "proximoDesembarque": "10:22",
-   "atualizadoEm": "2026-12-21T10:12:35-03:00",
-   "fonte": "https://www.flightaware.com/live/airport/SBSP",
-   "fonteNome": "FlightAware, desembarques previstos"
-  }
- ],
+ "fonteResumo": "Radar 21/12/2026 11h (segunda, semana do Natal): sem greve/paralisacao de transporte em Sao Paulo encontrada nas fontes verificadas e sem feira/congresso grande confirmado hoje. Sem show de estadio/arena hoje; o dia e Natal + teatros. Tarde: Natal Iluminado no Centro (Palco Sao Bento 12h/18h, Praca da Se 13h-18h, cortejo 18h) e MASP 18h; Theatro Municipal gratuito 14h (Natal de Luz) e 19h (Natal da Paz), saidas estimadas ~15h30/~20h30, nenhuma oficial; Quebra-Nozes no Teatro Santander (Itaim) 16h e 20h, duracao divulgada 150 min, saidas estimadas calculadas ~18h30 e ~22h30. Noite: Mundo Torajo (Juventus, Mooca) 19h30, saida estimada ~21h; NBB Paulistano x Minas (Pinheiros) 19h30, saida estimada ~21h30; Rodrigo Teaser (Teatro Bradesco, Perdizes) 21h, saida estimada ~23h. Saidas com hora confirmada: Natal Radical (Modelodromo) ate 22h, Natal do Ibirapuera e Villa de Natal (Jockey) ate 23h. Regiao com mais concentracao hoje: Centro/Paulista no fim da tarde e eixo Ibirapuera-Itaim-Pinheiros a noite. Rodizio suspenso de 21/12 a 08/01, volta 11/01. Alerta INMET amarelo de tempestade hoje ate 23h59 (chuva 20-30 mm/h ou ate 50 mm/dia, vento 40-60 km/h, chance de granizo). Sem promessa de ganho.",
+ "geradoEm": "2026-12-21T11:00:00-03:00",
  "hoteis": [
   {
-   "nome": "Holiday Inn Parque Anhembi",
-   "lat": -23.51665399,
-   "lon": -46.6390768,
-   "quartos": 780,
    "checkout": "12:00",
    "endereco": "Rua Professor Milton Rodrigues, 100",
-   "fonte": "https://www.ihg.com/holidayinn/hotels/br/pt/sao-paulo/saocc/hoteldetail/amenities"
+   "fonte": "https://www.ihg.com/holidayinn/hotels/br/pt/sao-paulo/saocc/hoteldetail/amenities",
+   "lat": -23.51665399,
+   "lon": -46.6390768,
+   "nome": "Holiday Inn Parque Anhembi",
+   "quartos": 780
   },
   {
-   "nome": "Grand Hyatt São Paulo",
-   "lat": -23.61637043,
-   "lon": -46.69829941,
-   "quartos": 468,
    "checkout": "12:00",
    "endereco": "Av. das Nações Unidas, 13301",
-   "fonte": "https://www.hyatt.com/grand-hyatt/en-US/saogh-grand-hyatt-sao-paulo/faqs"
+   "fonte": "https://www.hyatt.com/grand-hyatt/en-US/saogh-grand-hyatt-sao-paulo/faqs",
+   "lat": -23.61637043,
+   "lon": -46.69829941,
+   "nome": "Grand Hyatt São Paulo",
+   "quartos": 468
   },
   {
-   "nome": "Renaissance São Paulo",
-   "lat": -23.55839011,
-   "lon": -46.66187397,
-   "quartos": 444,
    "checkout": "12:00",
    "endereco": "Alameda Santos, 2233",
-   "fonte": "https://www.marriott.com/pt-br/hotels/saobr-renaissance-sao-paulo-hotel/overview/"
+   "fonte": "https://www.marriott.com/pt-br/hotels/saobr-renaissance-sao-paulo-hotel/overview/",
+   "lat": -23.55839011,
+   "lon": -46.66187397,
+   "nome": "Renaissance São Paulo",
+   "quartos": 444
   },
   {
-   "nome": "Blue Tree Premium Faria Lima",
-   "lat": -23.59114506,
-   "lon": -46.6808776,
-   "quartos": 327,
    "checkout": "12:00",
    "endereco": "Av. Brigadeiro Faria Lima, 3989",
-   "fonte": "https://pt.hoteis.com/ho198746/blue-tree-premium-faria-lima-sao-paulo-brasil/"
+   "fonte": "https://pt.hoteis.com/ho198746/blue-tree-premium-faria-lima-sao-paulo-brasil/",
+   "lat": -23.59114506,
+   "lon": -46.6808776,
+   "nome": "Blue Tree Premium Faria Lima",
+   "quartos": 327
   }
  ],
+ "schema": 1,
+ "schemaPontos332": "aeroportos/terminais: desembarques60 so com fonte+atualizadoEm fresco (45min), senao cinza sem base. hoteis: quartos+checkout com fonte, ocupacao sem base. alertas: confirmado+fonte+validade, senao nao aparece.",
+ "schemaPublico297": "publicoEstimado (numero) + publicoFonte (URL da fonte verificada da capacidade/publico). Sem publicoFonte o app ignora o numero e mostra 'publico sem base' neutro. Nunca inventar.",
  "terminais": [
   {
    "codigo": "TIETÊ",
-   "nome": "Terminal Rodoviário Tietê",
-   "lat": -23.516,
-   "lon": -46.623,
    "endereco": "Av. Cruzeiro do Sul, 1800",
    "fonte": "https://www.metro.sp.gov.br/sua-viagem/terminais-rodoviarios/terminal-tiete/",
+   "lat": -23.516,
+   "lon": -46.623,
+   "nome": "Terminal Rodoviário Tietê",
    "nota": "Sem painel publico ao vivo confirmado; desembarques60 so entra com fonte fresca."
   }
  ],
- "alertas": [
-  {
-   "tipo": "chuva",
-   "titulo": "Tempestade hoje em São Paulo",
-   "resumo": "INMET: chuva 20-30 mm/h ou até 50 mm no dia, vento 40-60 km/h e chance de granizo",
-   "inicio": "2026-12-21T08:57:00-03:00",
-   "fim": "2026-12-21T23:59:00-03:00",
-   "severidade": "amarelo",
-   "confirmado": true,
-   "atualizadoEm": "2026-12-21T09:39:00-03:00",
-   "fonte": "https://avisos.inmet.gov.br/"
-  }
- ],
- "schemaPontos332": "aeroportos/terminais: desembarques60 so com fonte+atualizadoEm fresco (45min), senao cinza sem base. hoteis: quartos+checkout com fonte, ocupacao sem base. alertas: confirmado+fonte+validade, senao nao aparece."
+ "validoPara": "2026-12-21"
 }
