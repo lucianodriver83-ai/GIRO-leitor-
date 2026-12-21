@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-20T18:00:00-03:00",
+  "atualizadoEm": "2026-12-20T22:00:00-03:00",
   "cidade": "São Paulo",
   "eventos": [
     {
@@ -15,7 +15,7 @@
       "nome": "Luan Santana — Registro Histórico (2ª noite)",
       "porte": "arena",
       "portoes": "15:00",
-      "posicionamento": "Portões divergem: guia oficial 15h/show 19h30; vídeo oficial 15h30/19h — início não fechado, por isso null. Saída NÃO confirmada; estimativa ~22h (base: início ~19h-19h30 + duração típica de show de estádio) — não tratar como certo. Entrada forte a partir das 15h.",
+      "posicionamento": "Portões divergem: guia oficial 15h/show 19h30; vídeo oficial 15h30/19h — início não fechado, por isso null. Saída NÃO confirmada; estimativa ~22h (base: início ~19h-19h30 + duração típica de show de estádio) — não tratar como certo. CET com operação especial no entorno das 15h à meia-noite, bloqueios na Praça Charles Miller.",
       "saidaEstimada": "22:00",
       "tipo": "show"
     },
@@ -100,7 +100,7 @@
       "nome": "Léo Foguete — Festa do Branco",
       "porte": "casa grande",
       "portoes": "20:00",
-      "posicionamento": "Casa abre 20h, Léo Foguete 22h, mais de 20 atrações antes/depois na Água Branca. Saída é madrugada, NÃO 22h — não esperar como saída da noite.",
+      "posicionamento": "Casa abriu 20h, Léo Foguete às 22h, mais de 20 atrações antes/depois na Água Branca. Saída é madrugada, NÃO 22h — às 22h é início do show principal, não esperar como saída da noite.",
       "saidaEstimada": "madrugada",
       "tipo": "show"
     },
@@ -117,7 +117,7 @@
       "nome": "Natal do Parque Ibirapuera",
       "porte": "parque",
       "portoes": null,
-      "posicionamento": "Cortejo do Papai Noel 17h30; Show do Lago 19h30, 20h30 e 21h30; interior da árvore 19h-23h. Dispersão maior depois da última sessão do lago (21h30) e perto das 23h.",
+      "posicionamento": "Cortejo do Papai Noel 17h30; Show do Lago 19h30, 20h30 e 21h30; Papai Noel até 22h; interior da árvore 19h-23h. Às 22h, dispersão pós-última sessão do lago e maior perto das 23h.",
       "tipo": "evento grande"
     },
     {
@@ -133,7 +133,7 @@
       "nome": "Feijoada de Jorge — 3ª edição",
       "porte": "casa média",
       "portoes": "13:00",
-      "posicionamento": "Casa abre 13h, início 14h na Vila Cordeiro, perto de Moema/Vila Olímpia. Saída NÃO confirmada; estimativa ~20h (base: listagem da casa 14h-20h) — não tratar como certo.",
+      "posicionamento": "Casa abriu 13h, início 14h na Vila Cordeiro, perto de Moema/Vila Olímpia. Saída NÃO confirmada; estimativa ~20h (base: listagem da casa 14h-20h) — às 22h essa janela estimada já passou, sem confirmação oficial.",
       "saidaEstimada": "20:00",
       "tipo": "evento grande"
     },
@@ -188,8 +188,9 @@
       "tipo": "evento grande"
     }
   ],
-  "fonteResumo": "Radar 20/12/2026 18h (rechecagem): sem greve e sem cancelamento novo encontrado. Luan Santana no Pacaembu segue com início divergente nas divulgações oficiais (19h no vídeo / 19h30 no guia), por isso inicio null; saída NÃO confirmada, estimativa ~22h rotulada. Shows das 20h mantidos: Lionel Richie (Sala São Paulo), Carol Biazin (Espaço Unimed), SUHO (Komplexo Tempo), Victor & Leo (Suhai); Villa Country abre 20h, Léo Foguete 22h, saída madrugada. Natal Ibirapuera e Villa de Natal até 23h. Transporte: sem greve; manutenção programada nas linhas 5, 8, 10 e 11 (11-Coral até 22h); Linha 3-Vermelha com operação normal (testes CBTC cancelados). Maior concentração à noite: Pacaembu+Barra Funda/Água Branca e Centro/Paulista; saídas ~22h são estimativas, nenhuma oficial.",
-  "geradoEm": "2026-12-20T18:00:00-03:00",
+  "fonteResumo": "Radar 20/12/2026 22h (rechecagem): sem greve/paralisação de transporte e sem cancelamento novo encontrado nas fontes verificadas. Saídas grandes NÃO confirmadas oficialmente: Luan Santana no Pacaembu segue com início divergente (19h no vídeo oficial / 19h30 no guia oficial), por isso inicio null, saída estimativa ~22h rotulada e operação CET no entorno das 15h à meia-noite. Shows das 20h mantidos sem mudança encontrada: Lionel Richie (Sala São Paulo), Carol Biazin esgotado (Espaço Unimed), SUHO (Komplexo Tempo) e Victor & Leo (Suhai, estimativa ~22h30); saídas ~22h são estimativas por início+duração típica, nenhuma oficial. Villa Country: casa abriu 20h, Léo Foguete às 22h, saída madrugada — não é saída das 22h. Natal do Ibirapuera: última sessão do Show do Lago 21h30, árvore até 23h; Villa de Natal (Jockey) até 23h — dispersão maior perto das 23h. Transporte (MetrôCPTM 20/12): sem greve; manutenção programada nas linhas 5-Lilás, 7-Rubi, 8-Diamante, 10-Turquesa e 11-Coral (11-Coral até 22h); Linha 3-Vermelha com operação normal, testes CBTC cancelados. Maior concentração de saídas estimadas agora: Pacaembu+Barra Funda/Água Branca e Centro/Campos Elíseos/Paulista; depois, Ibirapuera e Cidade Jardim/Pinheiros perto das 23h. Sem promessa de ganho.",
+  "geradoEm": "2026-12-20T22:00:00-03:00",
   "schema": 1,
+  "schemaPublico297": "publicoEstimado (numero) + publicoFonte (URL da fonte verificada da capacidade/publico). Sem publicoFonte o app ignora o numero e mostra 'publico sem base' neutro. Nunca inventar.",
   "validoPara": "2026-12-20"
 }
