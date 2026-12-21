@@ -1,30 +1,30 @@
 {
  "aeroportos": [
   {
-   "atualizadoEm": "2026-12-21T11:12:09-03:00",
    "codigo": "GRU",
-   "desembarques120": 29,
-   "desembarques60": 11,
-   "endereco": "Aeroporto Internacional de São Paulo, Guarulhos",
-   "fonte": "https://www.flightaware.com/live/airport/SBGR",
-   "fonteNome": "FlightAware, desembarques previstos",
+   "nome": "Aeroporto de Guarulhos",
    "lat": -23.436,
    "lon": -46.473,
-   "nome": "Aeroporto de Guarulhos",
-   "proximoDesembarque": "11:23"
+   "endereco": "Aeroporto Internacional de São Paulo, Guarulhos",
+   "desembarques60": 14,
+   "desembarques120": 31,
+   "proximoDesembarque": "11:57",
+   "atualizadoEm": "2026-12-21T11:42:15-03:00",
+   "fonte": "https://www.flightaware.com/live/airport/SBGR",
+   "fonteNome": "FlightAware, desembarques previstos"
   },
   {
-   "atualizadoEm": "2026-12-21T11:12:09-03:00",
    "codigo": "CGH",
-   "desembarques120": 28,
-   "desembarques60": 12,
-   "endereco": "Av. Washington Luís, Congonhas",
-   "fonte": "https://www.flightaware.com/live/airport/SBSP",
-   "fonteNome": "FlightAware, desembarques previstos",
+   "nome": "Aeroporto de Congonhas",
    "lat": -23.626,
    "lon": -46.655,
-   "nome": "Aeroporto de Congonhas",
-   "proximoDesembarque": "11:25"
+   "endereco": "Av. Washington Luís, Congonhas",
+   "desembarques60": 15,
+   "desembarques120": 31,
+   "proximoDesembarque": "11:46",
+   "atualizadoEm": "2026-12-21T11:42:15-03:00",
+   "fonte": "https://www.flightaware.com/live/airport/SBSP",
+   "fonteNome": "FlightAware, desembarques previstos"
   }
  ],
  "alertas": [
