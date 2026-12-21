@@ -216,10 +216,10 @@
    "lat": -23.436,
    "lon": -46.473,
    "endereco": "Aeroporto Internacional de São Paulo, Guarulhos",
-   "desembarques60": 8,
-   "desembarques120": 18,
-   "proximoDesembarque": "10:00",
-   "atualizadoEm": "2026-12-21T09:46:58-03:00",
+   "desembarques60": 7,
+   "desembarques120": 17,
+   "proximoDesembarque": "10:37",
+   "atualizadoEm": "2026-12-21T10:12:35-03:00",
    "fonte": "https://www.flightaware.com/live/airport/SBGR",
    "fonteNome": "FlightAware, desembarques previstos"
   },
@@ -230,9 +230,9 @@
    "lon": -46.655,
    "endereco": "Av. Washington Luís, Congonhas",
    "desembarques60": 17,
-   "desembarques120": 32,
-   "proximoDesembarque": "09:58",
-   "atualizadoEm": "2026-12-21T09:46:58-03:00",
+   "desembarques120": 29,
+   "proximoDesembarque": "10:22",
+   "atualizadoEm": "2026-12-21T10:12:35-03:00",
    "fonte": "https://www.flightaware.com/live/airport/SBSP",
    "fonteNome": "FlightAware, desembarques previstos"
   }
