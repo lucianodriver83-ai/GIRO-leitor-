@@ -1,30 +1,30 @@
 {
  "aeroportos": [
   {
+   "atualizadoEm": "2026-12-21T15:33:04-03:00",
    "codigo": "GRU",
-   "nome": "Aeroporto de Guarulhos",
+   "desembarques120": 41,
+   "desembarques60": 26,
+   "endereco": "Aeroporto Internacional de São Paulo, Guarulhos",
+   "fonte": "https://www.flightaware.com/live/airport/SBGR",
+   "fonteNome": "FlightAware, desembarques previstos",
    "lat": -23.436,
    "lon": -46.473,
-   "endereco": "Aeroporto Internacional de São Paulo, Guarulhos",
-   "desembarques60": 26,
-   "desembarques120": 41,
-   "proximoDesembarque": "15:40",
-   "atualizadoEm": "2026-12-21T15:33:04-03:00",
-   "fonte": "https://www.flightaware.com/live/airport/SBGR",
-   "fonteNome": "FlightAware, desembarques previstos"
+   "nome": "Aeroporto de Guarulhos",
+   "proximoDesembarque": "15:40"
   },
   {
+   "atualizadoEm": "2026-12-21T15:33:04-03:00",
    "codigo": "CGH",
-   "nome": "Aeroporto de Congonhas",
+   "desembarques120": 32,
+   "desembarques60": 19,
+   "endereco": "Av. Washington Luís, Congonhas",
+   "fonte": "https://www.flightaware.com/live/airport/SBSP",
+   "fonteNome": "FlightAware, desembarques previstos",
    "lat": -23.626,
    "lon": -46.655,
-   "endereco": "Av. Washington Luís, Congonhas",
-   "desembarques60": 19,
-   "desembarques120": 32,
-   "proximoDesembarque": "15:39",
-   "atualizadoEm": "2026-12-21T15:33:04-03:00",
-   "fonte": "https://www.flightaware.com/live/airport/SBSP",
-   "fonteNome": "FlightAware, desembarques previstos"
+   "nome": "Aeroporto de Congonhas",
+   "proximoDesembarque": "15:39"
   }
  ],
  "alertas": [
@@ -49,20 +49,9 @@
    "severidade": "amarelo",
    "tipo": "paralisacao",
    "titulo": "Linha 7-Rubi interrompida (Francisco Morato x Campo Limpo Paulista)"
-  },
-  {
-   "atualizadoEm": "2026-12-21T15:00:00-03:00",
-   "confirmado": true,
-   "fim": "2026-12-21T18:00:00-03:00",
-   "fonte": "https://diariodotransporte.com.br/2026/12/21/linha-5-lilas-de-metro-opera-com-maiores-intervalos-apos-ocorrencias-nas-regioes-da-aacd-servidor-e-brooklin-nesta-segunda-feira-21/",
-   "inicio": "2026-12-21T11:24:00-03:00",
-   "resumo": "Linha 5-Lilás com maiores intervalos desde 11h24 (ocorrência em trem na AACD-Servidor) e 11h35 (equipamento de via no Brooklin), velocidade reduzida e maior tempo de parada. Última confirmação nas fontes às 12h33, sem previsão de normalização; até a checagem das 15h não achei confirmação de volta ao normal. Validade do alerta até 18h de hoje só como janela de checagem, não é previsão de volta. Região Brooklin/Moema/Ibirapuera pode ter mais gente pedindo carro.",
-   "severidade": "amarelo",
-   "tipo": "paralisacao",
-   "titulo": "Linha 5-Lilás com maiores intervalos (AACD-Servidor/Brooklin)"
   }
  ],
- "atualizadoEm": "2026-12-21T15:00:00-03:00",
+ "atualizadoEm": "2026-12-21T15:35:00-03:00",
  "cidade": "São Paulo",
  "eventos": [
   {
@@ -267,7 +256,7 @@
    "tipo": "show"
   }
  ],
- "fonteResumo": "Radar 15h 21/12: NOVO Linha 5-Lilas com maiores intervalos desde 11h24/11h35 (AACD-Servidor/Brooklin), ultima confirmacao 12h33 sem previsao, sem confirmacao de normalizacao ate 15h — alerta valido ate 18h como janela de checagem. Linha 7-Rubi segue interrompida Francisco Morato x Campo Limpo Paulista, sem previsao (UOL atualizado na ultima hora). INMET: capital segue aviso amarelo ate 23h59 (20-30 mm/h ou ate 50 mm/dia, vento 40-60 km/h, granizo); alerta laranja de hoje e do interior (Campinas/Ribeirao/Piracicaba/Vale do Paraiba), nao confirmado pra capital. Sem greve de transporte e sem show de estadio/arena novo hoje; eventos da noite seguem os das 11h (Quebra-Nozes Itaim saida estimada 18h30/22h30, Municipal 19h estimada 20h30, Torajo Mooca 19h30 estimada 21h, NBB Pinheiros 19h30 estimada 21h30, Rodrigo Teaser Perdizes 21h estimada 23h, Ibirapuera/Villa de Natal ate 23h). Aeroportos frescos FlightAware as ~15h. Sem promessa de ganho. | Atualizacao fora de hora 21/12 12h44: Linha 7-Rubi interrompida entre Francisco Morato e Campo Limpo Paulista desde 10h05 por deslizamento em Botujuru, PAESE com onibus gratuitos, sem previsao de normalizacao (UOL/TIC Trens); longe do centro expandido. Radar 21/12/2026 11h (segunda, semana do Natal): sem greve de transporte encontrada; paralisacao da Linha 7-Rubi no alerta acima e sem feira/congresso grande confirmado hoje. Sem show de estadio/arena hoje; o dia e Natal + teatros. Tarde: Natal Iluminado no Centro (Palco Sao Bento 12h/18h, Praca da Se 13h-18h, cortejo 18h) e MASP 18h; Theatro Municipal gratuito 14h (Natal de Luz) e 19h (Natal da Paz), saidas estimadas ~15h30/~20h30, nenhuma oficial; Quebra-Nozes no Teatro Santander (Itaim) 16h e 20h, duracao divulgada 150 min, saidas estimadas calculadas ~18h30 e ~22h30. Noite: Mundo Torajo (Juventus, Mooca) 19h30, saida estimada ~21h; NBB Paulistano x Minas (Pinheiros) 19h30, saida estimada ~21h30; Rodrigo Teaser (Teatro Bradesco, Perdizes) 21h, saida estimada ~23h. Saidas com hora confirmada: Natal Radical (Modelodromo) ate 22h, Natal do Ibirapuera e Villa de Natal (Jockey) ate 23h. Regiao com mais concentracao hoje: Centro/Paulista no fim da tarde e eixo Ibirapuera-Itaim-Pinheiros a noite. Rodizio suspenso de 21/12 a 08/01, volta 11/01. Alerta INMET amarelo de tempestade hoje ate 23h59 (chuva 20-30 mm/h ou ate 50 mm/dia, vento 40-60 km/h, chance de granizo). Sem promessa de ganho.",
+ "fonteResumo": "Correcao fora de hora 21/12 15h35: Linha 5-Lilas NORMALIZOU as 12h44 (ocorrencia 11h25-12h44, AACD-Servidor/Brooklin) — alerta das 15h removido, nao contar com demanda extra Brooklin/Moema por isso. Fonte Trilhos Agora/Motiva, atualizado 15h32: https://trilhosagora.com.br/saopaulo/linha/5-lilas . Linha 7-Rubi segue operacao parcial Francisco Morato x Campo Limpo Paulista, demais linhas abertas normais (Trilhos Agora 15h32). Sem greve, sem show grande cancelado/novo e sem feira/congresso grande novo hoje nas fontes checadas. Eventos da noite e aeroportos (15h33) mantidos. Sem promessa de ganho. | Radar 15h 21/12: NOVO Linha 5-Lilas com maiores intervalos desde 11h24/11h35 (AACD-Servidor/Brooklin), ultima confirmacao 12h33 sem previsao, sem confirmacao de normalizacao ate 15h — alerta valido ate 18h como janela de checagem. Linha 7-Rubi segue interrompida Francisco Morato x Campo Limpo Paulista, sem previsao (UOL atualizado na ultima hora). INMET: capital segue aviso amarelo ate 23h59 (20-30 mm/h ou ate 50 mm/dia, vento 40-60 km/h, granizo); alerta laranja de hoje e do interior (Campinas/Ribeirao/Piracicaba/Vale do Paraiba), nao confirmado pra capital. Sem greve de transporte e sem show de estadio/arena novo hoje; eventos da noite seguem os das 11h (Quebra-Nozes Itaim saida estimada 18h30/22h30, Municipal 19h estimada 20h30, Torajo Mooca 19h30 estimada 21h, NBB Pinheiros 19h30 estimada 21h30, Rodrigo Teaser Perdizes 21h estimada 23h, Ibirapuera/Villa de Natal ate 23h). Aeroportos frescos FlightAware as ~15h. Sem promessa de ganho. | Atualizacao fora de hora 21/12 12h44: Linha 7-Rubi interrompida entre Francisco Morato e Campo Limpo Paulista desde 10h05 por deslizamento em Botujuru, PAESE com onibus gratuitos, sem previsao de normalizacao (UOL/TIC Trens); longe do centro expandido. Radar 21/12/2026 11h (segunda, semana do Natal): sem greve de transporte encontrada; paralisacao da Linha 7-Rubi no alerta acima e sem feira/congresso grande confirmado hoje. Sem show de estadio/arena hoje; o dia e Natal + teatros. Tarde: Natal Iluminado no Centro (Palco Sao Bento 12h/18h, Praca da Se 13h-18h, cortejo 18h) e MASP 18h; Theatro Municipal gratuito 14h (Natal de Luz) e 19h (Natal da Paz), saidas estimadas ~15h30/~20h30, nenhuma oficial; Quebra-Nozes no Teatro Santander (Itaim) 16h e 20h, duracao divulgada 150 min, saidas estimadas calculadas ~18h30 e ~22h30. Noite: Mundo Torajo (Juventus, Mooca) 19h30, saida estimada ~21h; NBB Paulistano x Minas (Pinheiros) 19h30, saida estimada ~21h30; Rodrigo Teaser (Teatro Bradesco, Perdizes) 21h, saida estimada ~23h. Saidas com hora confirmada: Natal Radical (Modelodromo) ate 22h, Natal do Ibirapuera e Villa de Natal (Jockey) ate 23h. Regiao com mais concentracao hoje: Centro/Paulista no fim da tarde e eixo Ibirapuera-Itaim-Pinheiros a noite. Rodizio suspenso de 21/12 a 08/01, volta 11/01. Alerta INMET amarelo de tempestade hoje ate 23h59 (chuva 20-30 mm/h ou ate 50 mm/dia, vento 40-60 km/h, chance de granizo). Sem promessa de ganho.",
  "geradoEm": "2026-12-21T11:00:00-03:00",
  "hoteis": [
   {
