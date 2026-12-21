@@ -1,30 +1,30 @@
 {
  "aeroportos": [
   {
+   "atualizadoEm": "2026-12-21T12:42:02-03:00",
    "codigo": "GRU",
-   "nome": "Aeroporto de Guarulhos",
+   "desembarques120": 33,
+   "desembarques60": 18,
+   "endereco": "Aeroporto Internacional de São Paulo, Guarulhos",
+   "fonte": "https://www.flightaware.com/live/airport/SBGR",
+   "fonteNome": "FlightAware, desembarques previstos",
    "lat": -23.436,
    "lon": -46.473,
-   "endereco": "Aeroporto Internacional de São Paulo, Guarulhos",
-   "desembarques60": 18,
-   "desembarques120": 31,
-   "proximoDesembarque": "12:23",
-   "atualizadoEm": "2026-12-21T12:12:11-03:00",
-   "fonte": "https://www.flightaware.com/live/airport/SBGR",
-   "fonteNome": "FlightAware, desembarques previstos"
+   "nome": "Aeroporto de Guarulhos",
+   "proximoDesembarque": "12:49"
   },
   {
+   "atualizadoEm": "2026-12-21T12:42:02-03:00",
    "codigo": "CGH",
-   "nome": "Aeroporto de Congonhas",
+   "desembarques120": 32,
+   "desembarques60": 15,
+   "endereco": "Av. Washington Luís, Congonhas",
+   "fonte": "https://www.flightaware.com/live/airport/SBSP",
+   "fonteNome": "FlightAware, desembarques previstos",
    "lat": -23.626,
    "lon": -46.655,
-   "endereco": "Av. Washington Luís, Congonhas",
-   "desembarques60": 14,
-   "desembarques120": 31,
-   "proximoDesembarque": "12:17",
-   "atualizadoEm": "2026-12-21T12:12:11-03:00",
-   "fonte": "https://www.flightaware.com/live/airport/SBSP",
-   "fonteNome": "FlightAware, desembarques previstos"
+   "nome": "Aeroporto de Congonhas",
+   "proximoDesembarque": "12:55"
   }
  ],
  "alertas": [
@@ -38,9 +38,20 @@
    "severidade": "amarelo",
    "tipo": "chuva",
    "titulo": "Tempestade hoje em São Paulo"
+  },
+  {
+   "atualizadoEm": "2026-12-21T12:44:54-03:00",
+   "confirmado": true,
+   "fim": "2026-12-21T23:59:00-03:00",
+   "fonte": "https://noticias.uol.com.br/cotidiano/ultimas-noticias/2026/12/21/deslizamento-para-trecho-da-linha-7-rubi-ha-onibus-gratuitos.ghtm",
+   "inicio": "2026-12-21T10:05:00-03:00",
+   "resumo": "Linha 7-Rubi interrompida entre Francisco Morato e Campo Limpo Paulista desde 10h05 (deslizamento em Botujuru), ônibus gratuitos do PAESE no trecho, sem previsão de normalização. Trechos Palmeiras-Barra Funda a Francisco Morato e Campo Limpo Paulista a Jundiaí normais. Longe do centro expandido; validade do alerta até 23h59 de hoje, não é previsão de volta.",
+   "severidade": "amarelo",
+   "tipo": "paralisacao",
+   "titulo": "Linha 7-Rubi interrompida (Francisco Morato x Campo Limpo Paulista)"
   }
  ],
- "atualizadoEm": "2026-12-21T11:00:00-03:00",
+ "atualizadoEm": "2026-12-21T12:44:54-03:00",
  "cidade": "São Paulo",
  "eventos": [
   {
@@ -245,7 +256,7 @@
    "tipo": "show"
   }
  ],
- "fonteResumo": "Radar 21/12/2026 11h (segunda, semana do Natal): sem greve/paralisacao de transporte em Sao Paulo encontrada nas fontes verificadas e sem feira/congresso grande confirmado hoje. Sem show de estadio/arena hoje; o dia e Natal + teatros. Tarde: Natal Iluminado no Centro (Palco Sao Bento 12h/18h, Praca da Se 13h-18h, cortejo 18h) e MASP 18h; Theatro Municipal gratuito 14h (Natal de Luz) e 19h (Natal da Paz), saidas estimadas ~15h30/~20h30, nenhuma oficial; Quebra-Nozes no Teatro Santander (Itaim) 16h e 20h, duracao divulgada 150 min, saidas estimadas calculadas ~18h30 e ~22h30. Noite: Mundo Torajo (Juventus, Mooca) 19h30, saida estimada ~21h; NBB Paulistano x Minas (Pinheiros) 19h30, saida estimada ~21h30; Rodrigo Teaser (Teatro Bradesco, Perdizes) 21h, saida estimada ~23h. Saidas com hora confirmada: Natal Radical (Modelodromo) ate 22h, Natal do Ibirapuera e Villa de Natal (Jockey) ate 23h. Regiao com mais concentracao hoje: Centro/Paulista no fim da tarde e eixo Ibirapuera-Itaim-Pinheiros a noite. Rodizio suspenso de 21/12 a 08/01, volta 11/01. Alerta INMET amarelo de tempestade hoje ate 23h59 (chuva 20-30 mm/h ou ate 50 mm/dia, vento 40-60 km/h, chance de granizo). Sem promessa de ganho.",
+ "fonteResumo": "Atualizacao fora de hora 21/12 12h44: Linha 7-Rubi interrompida entre Francisco Morato e Campo Limpo Paulista desde 10h05 por deslizamento em Botujuru, PAESE com onibus gratuitos, sem previsao de normalizacao (UOL/TIC Trens); longe do centro expandido. Radar 21/12/2026 11h (segunda, semana do Natal): sem greve de transporte encontrada; paralisacao da Linha 7-Rubi no alerta acima e sem feira/congresso grande confirmado hoje. Sem show de estadio/arena hoje; o dia e Natal + teatros. Tarde: Natal Iluminado no Centro (Palco Sao Bento 12h/18h, Praca da Se 13h-18h, cortejo 18h) e MASP 18h; Theatro Municipal gratuito 14h (Natal de Luz) e 19h (Natal da Paz), saidas estimadas ~15h30/~20h30, nenhuma oficial; Quebra-Nozes no Teatro Santander (Itaim) 16h e 20h, duracao divulgada 150 min, saidas estimadas calculadas ~18h30 e ~22h30. Noite: Mundo Torajo (Juventus, Mooca) 19h30, saida estimada ~21h; NBB Paulistano x Minas (Pinheiros) 19h30, saida estimada ~21h30; Rodrigo Teaser (Teatro Bradesco, Perdizes) 21h, saida estimada ~23h. Saidas com hora confirmada: Natal Radical (Modelodromo) ate 22h, Natal do Ibirapuera e Villa de Natal (Jockey) ate 23h. Regiao com mais concentracao hoje: Centro/Paulista no fim da tarde e eixo Ibirapuera-Itaim-Pinheiros a noite. Rodizio suspenso de 21/12 a 08/01, volta 11/01. Alerta INMET amarelo de tempestade hoje ate 23h59 (chuva 20-30 mm/h ou ate 50 mm/dia, vento 40-60 km/h, chance de granizo). Sem promessa de ganho.",
  "geradoEm": "2026-12-21T11:00:00-03:00",
  "hoteis": [
   {
